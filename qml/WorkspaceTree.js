@@ -64,13 +64,15 @@ function webIntent(text, searchTemplate) {
         : "Search " + (engine || searchEngine(searchTemplate)).name + " for \u201c" + (engine ? named[2] : value) + "\u201d"
     return {kind: "web", title: title, url: url, first: !!(arxiv || address || engine)}
 }
-// What a drop on the window holds: PDFs and folders (isFolder decides) on this computer, and web addresses.
+// What a drop on the window holds: PDFs and folders (isFolder decides) on this computer, Word and Hangul
+// documents (office, opened as PDFs), and web addresses.
 function droppedFiles(urls, isFolder) {
-    const drop = {pdfs: [], folders: [], web: []}
+    const drop = {pdfs: [], folders: [], office: [], web: []}
     for (let i = 0; i < urls.length; ++i) {
         const text = String(urls[i])
         if (/^file:/i.test(text)) {
             if (/\.pdf$/i.test(text)) drop.pdfs.push(urls[i])
+            else if (/\.(docx?|dotx?|odt|rtf|hwpx?)$/i.test(text)) drop.office.push(urls[i])
             else if (isFolder(urls[i])) drop.folders.push(urls[i])
         } else if (/^https?:\/\//i.test(text)) drop.web.push(text)
     }

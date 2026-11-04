@@ -2,6 +2,7 @@
 #include "AppInstance.h"
 #include "AnnotationImageProvider.h"
 #include "DesktopPet.h"
+#include "OfficeConverter.h"
 #include "MathImageProvider.h"
 #include "SelectionGeometry.h"
 #include "Theme.h"
@@ -73,6 +74,8 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.addImageProvider("annotation", new AnnotationImageProvider);
     engine.addImageProvider("math", new MathImageProvider);
+    OfficeConverter officeConverter(dataDir);
+    engine.rootContext()->setContextProperty("officeConverter", &officeConverter);
     engine.rootContext()->setContextProperty("selectionGeometry", &selectionGeometry);
     engine.rootContext()->setContextProperty("researchStore", &store);
     engine.rootContext()->setContextProperty("initialFiles", initialFiles);

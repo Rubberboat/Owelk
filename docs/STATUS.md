@@ -26,6 +26,12 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-04): Word·한글 문서 열기, Save / Save a Copy
+
+- .docx·.doc·.dotx·.odt·.rtf·.hwp·.hwpx를 창이나 Library에 끌어다 놓거나 File › Open…, Finder의 Open With로 열면 LibreOffice(있을 때)가 백그라운드에서 PDF로 바꾸고 그 PDF가 Library에 들어가 탭으로 열림. 원본 문서는 건드리지 않고, 같은 파일(경로·크기·수정 시각)은 한 번만 변환해 데이터 폴더의 converted에 보관. LibreOffice가 없으면 설치 안내를 띄움(앱에 포함하지 않음). 변환은 Owelk 전용 프로필로 해서 열려 있는 LibreOffice와 부딪히지 않고 3분 제한.
+- File › Save(⌘S)는 주석이 든 PDF를 원본 옆에 "이름 (annotated).pdf"로 바로 만들고(있으면 2, 3…), Save a Copy…(⇧⌘S)는 위치를 고름. 변환한 문서는 원본 문서 옆에 만들어짐. 원본 PDF·문서는 덮어쓰지 않음. docx·hwp로 되돌려 저장하지는 않음(서식이 깨짐).
+- 검증: 가짜 soffice로 변환·캐시·실패·LibreOffice 없음 C++ 테스트 5개, PDF 리더 55개, 끌어놓기 분류 통과. 실제 LibreOffice로 docx·hwp 변환과 모양은 이 컴퓨터에 LibreOffice가 없어 확인하지 못함.
+
 ## 추가 단계 (2026-10-19): 데스크톱 펫 알맹이 (Allmeng-E)
 
 - Settings › Appearance › Desktop pet에서 켜면(기본 꺼짐) 턱시도 고양이 알맹이가 다른 앱 위에 떠 있음. 크기(Small/Medium/Large), 캣타워(Always shown/Only while it sleeps), 휴식 알림 간격(Off/25/50/90분) 설정. Wayland에서는 창 위치를 정할 수 없어 숨김.

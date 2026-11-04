@@ -306,7 +306,31 @@ ApplicationWindow {
         else if (!frontWeb && !homeVisible && currentReader && currentReader.canGoForward) currentReader.goForward()
         else goToPlace(1)
     }
-    function openDocument(source, position) { if (!restoreFailed) documents.openDocument(researchStore.resolvedSource(source), position) }
+    function openDocument(source, position) {
+        if (restoreFailed) return
+        // A Word or Hangul document is shown as the PDF LibreOffice makes of it.
+        if (window.isOfficeFile(source)) { window.convertOffice([source]); return }
+        documents.openDocument(researchStore.resolvedSource(source), position)
+    }
+    function isOfficeFile(source) { return typeof officeConverter !== "undefined" && officeConverter.isOffice(source) }
+    // Documents are converted one after the other; each joins the Library and opens when it is done.
+    function convertOffice(urls) {
+        if (typeof officeConverter === "undefined") return
+        notify(officeConverter.available ? "Converting " + urls.length + (urls.length > 1 ? " documents" : " document") + " to PDF\u2026"
+                                         : "Word and Hangul documents open through LibreOffice.")
+        urls.forEach(function(url) { officeConverter.convert(url) })
+    }
+    Connections {
+        target: researchStore
+        function onAnnotatedPdfExported(ok, file) {
+            window.notify(ok ? "Saved " + file.replace(/^.*\//, "") + " in " + file.replace(/\/[^\/]*$/, "").replace(/^.*\//, "") : "Could not save the PDF.")
+        }
+    }
+    Connections {
+        target: typeof officeConverter !== "undefined" ? officeConverter : null
+        function onConverted(source, pdf) { window.addPdfs([pdf], {open: true}) }
+        function onFailed(source, why) { window.notify(why) }
+    }
     // Files dropped on the window where no panel takes them (from Finder, the Downloads folder or a
     // browser's download list): PDFs, and the PDFs in a dropped folder, move into the PDF folder and
     // join the Library (addPdfs), and up to dropOpenLimit of them open in tabs; web addresses open in
@@ -315,12 +339,14 @@ ApplicationWindow {
     function dropFiles(urls) {
         if (restoreFailed) return false
         const drop = Tree.droppedFiles(urls, function(url) { return researchStore.isFolder(url) })
+        if (drop.office.length) convertOffice(drop.office)
         if (drop.pdfs.length || drop.folders.length) addPdfs(drop.pdfs.concat(drop.folders), {open: true})
+        else if (drop.office.length) return true
         else if (drop.web.length) {
             drop.web.slice(0, dropOpenLimit).forEach(function(url) { documents.openWeb(url) })
             homeVisible = false
         }
-        return drop.pdfs.length + drop.folders.length + drop.web.length > 0
+        return drop.pdfs.length + drop.folders.length + drop.office.length + drop.web.length > 0
     }
     // Adding PDFs, however they come (dropped anywhere, + › Add PDFs… or Add Folder…): each is looked at
     // first, and a paper the Library already has is offered (DuplicateDialog) instead of a second copy.
@@ -387,7 +413,7 @@ ApplicationWindow {
     DuplicateDialog { id: duplicateDialog }
     function droppable(urls) {
         const drop = Tree.droppedFiles(urls, function(url) { return researchStore.isFolder(url) })
-        return drop.pdfs.length + drop.folders.length + drop.web.length > 0
+        return drop.pdfs.length + drop.folders.length + drop.office.length + drop.web.length > 0
     }
     function openSearchResult(result) {
         if (result.kind === "paper") openDocument(result.source, result.position)
@@ -533,7 +559,7 @@ ApplicationWindow {
     onRightDockWidthChanged: scheduleSave()
     Timer { id: saveTimer; interval: 500; onTriggered: window.persist() }
     Timer { id: notificationTimer; interval: 6500; onTriggered: if (!window.restoreFailed) window.notification = "" }
-    Native.FileDialog { id: fileDialog; title: "Open PDF"; nameFilters: ["PDF documents (*.pdf)"]; onAccepted: window.openDocument(selectedFile) }
+    Native.FileDialog { id: fileDialog; title: "Open"; nameFilters: ["PDF, Word and Hangul documents (*.pdf *.docx *.doc *.odt *.rtf *.hwp *.hwpx)", "PDF documents (*.pdf)"]; onAccepted: window.openDocument(selectedFile) }
     Connections {
         target: researchStore
         function onMessage(text) { window.notify(text) }
@@ -618,7 +644,10 @@ ApplicationWindow {
         visible: Qt.platform.os === "osx" || !window.focusedReading
         Menu {
             title: "File"
-            Action { text: "Open PDF…"; shortcut: StandardKey.Open; onTriggered: window.chooseFile() }
+            Action { text: "Open…"; shortcut: StandardKey.Open; onTriggered: window.chooseFile() }
+            // Annotations live in Owelk; a copy as PDF has them in the file (the original is never overwritten).
+            Action { objectName: "saveAction"; text: "Save"; shortcut: StandardKey.Save; enabled: window.canPrint; onTriggered: window.currentReader.saveHere() }
+            Action { objectName: "saveCopyAction"; text: "Save a Copy…"; shortcut: StandardKey.SaveAs; enabled: window.canPrint; onTriggered: window.currentReader.saveCopy() }
             MenuItem {
                 objectName: "printMenuItem"
                 text: "Print PDF…"

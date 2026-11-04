@@ -205,6 +205,11 @@ QUrl ResearchStore::fileUrl(const QString &path) const
     return QUrl::fromLocalFile(QDir::fromNativeSeparators(path));
 }
 
+bool ResearchStore::fileExists(const QUrl &file) const
+{
+    return file.isLocalFile() && QFileInfo::exists(file.toLocalFile());
+}
+
 QString ResearchStore::displayName(const QUrl &source) const
 {
     const auto url = resolvedSource(source);

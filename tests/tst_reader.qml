@@ -1245,5 +1245,15 @@ Item {
             verify(mark.rectangles[0].width > .2 && mark.rectangles[0].width < .6, mark.rectangles[0].width)
             verify(mark.rectangles[0].height > .05, mark.rectangles[0].height)
         }
+        function test_aCopyWithAnnotationsGoesNextToTheFileAndNeverOverIt() {
+            reader.source = fixtureSource
+            const path = researchStore.localPath(fixtureSource)
+            const copy = reader.copyPath()
+            compare(copy, path.replace(/\.pdf$/i, "") + " (annotated).pdf")
+            verify(copy !== path)
+            // File › Save and Save a Copy are there for a document that is open.
+            verify(!researchStore.fileExists(researchStore.fileUrl(path + ".missing")))
+            verify(researchStore.fileExists(fixtureSource))
+        }
     }
 }

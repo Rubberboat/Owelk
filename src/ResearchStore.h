@@ -152,6 +152,7 @@ public:
     Q_INVOKABLE QString localPath(const QUrl &url) const;
     // A path (any platform form) as a file URL.
     Q_INVOKABLE QUrl fileUrl(const QString &path) const;
+    Q_INVOKABLE bool fileExists(const QUrl &file) const;
     // How Owelk shows a paper: its name from the parts chosen in Settings › Data (author, year, title,
     // arXiv ID) when its title is known, a web page's title, otherwise the file name.
     Q_INVOKABLE QString displayName(const QUrl &source) const;

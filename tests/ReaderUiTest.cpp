@@ -1,6 +1,7 @@
 #include "ResearchStore.h"
 #include "AnnotationImageProvider.h"
 #include "DesktopPet.h"
+#include "OfficeConverter.h"
 #include "MathImageProvider.h"
 #include "SelectionGeometry.h"
 #include "Theme.h"
@@ -246,6 +247,8 @@ public slots:
             "fixtureFolder", QUrl::fromLocalFile(m_directory.filePath("library")));
         engine->rootContext()->setContextProperty("selectionGeometry", &m_geometry);
         engine->rootContext()->setContextProperty("testInput", this);
+        if (!m_office) m_office = new OfficeConverter(m_directory.filePath("data"), this);
+        engine->rootContext()->setContextProperty("officeConverter", m_office);
         engine->rootContext()->setContextProperty("researchStore", m_store);
         if (!m_instance) {
             // Finder's file-open events, as the app receives them (no local server needed here).
@@ -514,6 +517,7 @@ private:
     WebAccounts *m_webAccounts = nullptr;
     Theme *m_theme = nullptr;
     DesktopPet *m_pet = nullptr;
+    OfficeConverter *m_office = nullptr;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(reader_ui, ReaderSetup)

@@ -343,8 +343,27 @@ Rectangle {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "pdf"
         nameFilters: ["PDF (*.pdf)"]
-        currentFile: researchStore.fileUrl(researchStore.localPath(root.source).replace(/\.pdf$/i, "") + " (annotated).pdf")
+        currentFile: researchStore.fileUrl(root.copyPath())
         onAccepted: researchStore.exportAnnotatedPdf(root.source, canvas.documentFingerprint, researchStore.localPath(selectedFile))
+    }
+    // Where a copy goes by default: next to the file, or for a converted Word or Hangul document next to that
+    // document, named for it ("Report (annotated).pdf"); never over the original.
+    function copyPath() {
+        const path = researchStore.localPath(root.source)
+        const origin = typeof officeConverter !== "undefined" ? officeConverter.originalOf(path) : ""
+        const base = (origin.length ? origin : path).replace(/\.[^.\/]+$/, "")
+        return base + " (annotated).pdf"
+    }
+    // File › Save a Copy…: choose where.
+    function saveCopy() { annotatedFile.currentFile = researchStore.fileUrl(copyPath()); annotatedFile.open() }
+    // File › Save: the copy with its annotations next to the original, without asking (a second Save makes
+    // "(annotated 2)" and so on: nothing is overwritten).
+    signal copySaved(string file)
+    function saveHere() {
+        let file = copyPath(), n = 1
+        while (researchStore.fileExists(researchStore.fileUrl(file))) file = copyPath().replace(/\.pdf$/i, "") + " " + (++n) + ".pdf"
+        researchStore.exportAnnotatedPdf(root.source, canvas.documentFingerprint, file)
+        copySaved(file)
     }
     FolderDialog {
         id: markdownFolder

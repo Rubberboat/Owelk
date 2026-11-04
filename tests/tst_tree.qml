@@ -183,6 +183,11 @@ TestCase {
         verify(address.first)
         verify(Tree.webIntent("https://doi.org/10.1/x", scholar).first)
     }
+    function test_wordAndHangulDocumentsAreSortedToo() {
+        const drop = Tree.droppedFiles(["file:///a/Report.DOCX", "file:///a/%EB%85%BC%EB%AC%B8.hwp", "file:///a/x.hwpx", "file:///a/p.pdf", "file:///a/s.xlsx"], function() { return false })
+        compare(drop.office.length, 3)
+        compare(drop.pdfs.length, 1)
+    }
     function test_droppedFilesAreSorted() {
         const drop = Tree.droppedFiles(["file:///Users/me/Downloads/Paper%20One.PDF", "file:///Users/me/Downloads/Papers",
                                         "file:///Users/me/notes.txt", "https://arxiv.org/abs/2305.01234"],

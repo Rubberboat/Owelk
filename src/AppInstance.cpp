@@ -1,4 +1,5 @@
 #include "AppInstance.h"
+#include "OfficeConverter.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -77,7 +78,7 @@ bool AppInstance::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::FileOpen) {
         const auto *open = static_cast<QFileOpenEvent *>(event);
         const auto url = open->url().isLocalFile() ? open->url() : QUrl::fromLocalFile(open->file());
-        if (url.toLocalFile().endsWith(".pdf", Qt::CaseInsensitive)) {
+        if (url.toLocalFile().endsWith(".pdf", Qt::CaseInsensitive) || OfficeConverter::isOfficeFile(url.toLocalFile())) {
             deliver({url});
             return true;
         }
