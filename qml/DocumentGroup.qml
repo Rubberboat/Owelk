@@ -147,6 +147,15 @@ Rectangle {
     }
     // A new group's label opens for its name.
     property string editingLabel: ""
+    // Zooms (or restores) the window when (x, y) of the tab bar is empty space, not a tab or a group label.
+    function zoomFromBar(x, y) {
+        if (tabs.itemAt(x + tabs.contentX, y + tabs.contentY)) return false
+        const win = root.Window.window
+        if (!win) return false
+        if (win.visibility === Window.Maximized || win.visibility === Window.FullScreen) win.showNormal()
+        else win.showMaximized()
+        return true
+    }
     function finishNaming(text) {
         const label = editingLabel
         editingLabel = ""
@@ -197,6 +206,12 @@ Rectangle {
             ScrollBar.horizontal: ScrollBar { height: 4 }
             // Right-click on the bar's empty space: new tab, sorting, AI, layout.
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: stripMenu.show(root.groupId) }
+            // A double click on the bar's empty space zooms the window, as on a title bar (macOS) and in browsers.
+            TapHandler {
+                objectName: "tabBarZoom"
+                acceptedButtons: Qt.LeftButton
+                onDoubleTapped: function(point) { root.zoomFromBar(point.position.x, point.position.y) }
+            }
             delegate: Item {
                 id: tabItem
                 required property var modelData

@@ -31,6 +31,7 @@
 - .docx·.doc·.dotx·.odt·.rtf·.hwp·.hwpx를 창이나 Library에 끌어다 놓거나 File › Open…, Finder의 Open With로 열면 LibreOffice(있을 때)가 백그라운드에서 PDF로 바꾸고 그 PDF가 Library에 들어가 탭으로 열림. 원본 문서는 건드리지 않고, 같은 파일(경로·크기·수정 시각)은 한 번만 변환해 데이터 폴더의 converted에 보관. LibreOffice가 없으면 설치 안내를 띄움(앱에 포함하지 않음). 변환은 Owelk 전용 프로필로 해서 열려 있는 LibreOffice와 부딪히지 않고 3분 제한.
 - File › Save(⌘S)는 주석이 든 PDF를 원본 옆에 "이름 (annotated).pdf"로 바로 만들고(있으면 2, 3…), Save a Copy…(⇧⌘S)는 위치를 고름. 변환한 문서는 원본 문서 옆에 만들어짐. 원본 PDF·문서는 덮어쓰지 않음. docx·hwp로 되돌려 저장하지는 않음(서식이 깨짐).
 - 검증: 가짜 soffice로 변환·캐시·실패·LibreOffice 없음 C++ 테스트 5개, PDF 리더 55개, 끌어놓기 분류 통과. 실제 LibreOffice로 docx·hwp 변환과 모양은 이 컴퓨터에 LibreOffice가 없어 확인하지 못함.
+- 탭 줄의 빈 곳을 두 번 클릭하면 창이 확대/복원됩니다(탭·그룹 라벨 위는 제외, 브라우저와 같음). 검증: 확대 동작은 tst_workspace에 추가했으나 이 환경에서는 WebEngine 초기화 단계의 기존 크래시로 작업공간 테스트 파일이 실행되지 않아 실제 실행은 못 했습니다.
 
 ## 추가 단계 (2026-10-19): 데스크톱 펫 알맹이 (Allmeng-E)
 

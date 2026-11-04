@@ -957,6 +957,24 @@ Item {
             verify(d.tabLabel(group.id, other).color !== d.tabLabel(group.id, group.labels[0].id).color)
             view.editingLabel = ""
         }
+        function test_doubleClickOnTheTabBarsEmptySpaceZoomsTheWindowButATabDoesNot() {
+            workspace.documents.restore({})
+            const d = workspace.documents
+            d.openDocument(outlineSource, null, true); canvas()
+            const view = d.groupView(Tree.leaves(d.tree)[0].id)
+            waitForPolish(workspace); wait(50)
+            const bar = visualChild(view, "tabBar"), win = view.Window.window
+            verify(findChild(bar, "tabBarZoom") !== null)
+            const before = win.visibility
+            verify(before !== Window.Maximized)
+            const tab = visualChild(view, "tab-" + Tree.leaves(d.tree)[0].tabs[0].id)
+            verify(!view.zoomFromBar(tab.width / 2, bar.height / 2))
+            compare(win.visibility, before)
+            verify(view.zoomFromBar(bar.width - 8, bar.height / 2))
+            tryCompare(win, "visibility", Window.Maximized)
+            verify(view.zoomFromBar(bar.width - 8, bar.height / 2))
+            tryVerify(function() { return win.visibility !== Window.Maximized })
+        }
         function test_tabStripMenuSortsClosesDuplicatesAndSwitchesLayout() {
             workspace.documents.restore({})
             const d = workspace.documents
