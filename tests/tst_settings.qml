@@ -26,6 +26,26 @@ Item {
             Theme.theme = "neutral"; Theme.accentName = "blue"; Theme.textSize = 13; Theme.invertPages = false; Theme.appIcon = "paper"
             researchStore.setSetting("appearance.custom", "")
         }
+        function test_theWindowMovesWithAMouseDragOnItsSidebar() {
+            settings.openPage("appearance"); tryCompare(settings, "opened", true)
+            const side = findChild(settings, "settingsDragSidebar")
+            const x0 = settings.x, y0 = settings.y
+            const from = side.mapToItem(null, side.width / 2, side.height - 40)
+            mousePress(scene, from.x, from.y)
+            mouseMove(scene, from.x + 10, from.y + 5)
+            mouseMove(scene, from.x + 40, from.y - 30)
+            mouseMove(scene, from.x + 60, from.y - 50)
+            mouseRelease(scene, from.x + 60, from.y - 50)
+            tryVerify(function() { return settings.x !== x0 })
+            fuzzyCompare(settings.x - x0, 60, 20)
+            fuzzyCompare(settings.y - y0, -50, 20)
+            // It stays on the window however far it is pulled, and opens centered again next time.
+            settings.offsetX = 99999; settings.offsetY = 99999
+            verify(settings.x <= scene.width - 100 && settings.y <= scene.height - 48)
+            settings.close(); tryCompare(settings, "visible", false)
+            settings.openPage("appearance"); tryCompare(settings, "opened", true)
+            compare(settings.x, Math.round((scene.width - settings.width) / 2))
+        }
         function test_titleBarAndOwnColors() {
             settings.openPage("appearance"); tryCompare(settings, "opened", true)
             tryVerify(function() { return page() !== null })

@@ -9,7 +9,26 @@ Dialog {
     id: root
     objectName: "settingsDialog"
     parent: Overlay.overlay
-    anchors.centerIn: parent
+    // Centered when opened; dragging the sidebar or the strip along the top moves it (kept on the window).
+    property real offsetX: 0
+    property real offsetY: 0
+    readonly property real overlayWidth: parent ? parent.width : width
+    readonly property real overlayHeight: parent ? parent.height : height
+    x: Math.max(-width + 120, Math.min(overlayWidth - 120, Math.round((overlayWidth - width) / 2) + offsetX))
+    y: Math.max(0, Math.min(overlayHeight - 48, Math.round((overlayHeight - height) / 2) + offsetY))
+    onAboutToShow: { offsetX = 0; offsetY = 0 }
+    component DragArea: Item {
+        id: area
+        property real startX: 0
+        property real startY: 0
+        DragHandler {
+            objectName: "settingsDrag"
+            target: null
+            cursorShape: Qt.ArrowCursor
+            onActiveChanged: if (active) { area.startX = root.offsetX; area.startY = root.offsetY }
+            onTranslationChanged: if (active) { root.offsetX = area.startX + translation.x; root.offsetY = area.startY + translation.y }
+        }
+    }
     width: Math.min(820, parent ? parent.width - 48 : 820)
     height: Math.min(600, parent ? parent.height - 48 : 600)
     modal: true
@@ -38,6 +57,7 @@ Dialog {
             // Square the right edge against the content.
             Rectangle { anchors.right: parent.right; width: Theme.radiusLarge; height: parent.height; color: parent.color }
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.separator }
+            DragArea { objectName: "settingsDragSidebar"; anchors.fill: parent }
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 10
@@ -68,6 +88,7 @@ Dialog {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            DragArea { objectName: "settingsDragTop"; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 44 }
             IconButton {
                 objectName: "closeSettings"
                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10

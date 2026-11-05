@@ -44,6 +44,10 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-05): 설정 창 이동
+
+- 설정 창(⌘,)의 왼쪽 목록이나 위쪽 띠를 마우스로 끌면 창이 따라 움직입니다(메인 창 안에 머물고, 다시 열면 가운데). 검증: tst_settings에 끌기 테스트 추가. 같은 파일의 test_chatGptAccountIsAskedForAtStart는 이 변경 전부터 실패.
+
 ## 추가 단계 (2026-11-04): Word·한글 문서 열기, Save / Save a Copy
 
 - .docx·.doc·.dotx·.odt·.rtf·.hwp·.hwpx를 창이나 Library에 끌어다 놓거나 File › Open…, Finder의 Open With로 열면 LibreOffice(있을 때)가 백그라운드에서 PDF로 바꾸고 그 PDF가 Library에 들어가 탭으로 열림. 원본 문서는 건드리지 않고, 같은 파일(경로·크기·수정 시각)은 한 번만 변환해 데이터 폴더의 converted에 보관. LibreOffice가 없으면 설치 안내를 띄움(앱에 포함하지 않음). 변환은 Owelk 전용 프로필로 해서 열려 있는 LibreOffice와 부딪히지 않고 3분 제한.
