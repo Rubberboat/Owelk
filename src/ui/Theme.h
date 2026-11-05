@@ -125,6 +125,8 @@ public:
     void setTitleBar(bool on);
     // The main window, whose title bar follows the theme from now on (WindowChrome).
     Q_INVOKABLE void styleWindow(QObject *window);
+    // A double-click on the title bar or on the strip that reads as part of it: large and back (WindowChrome).
+    Q_INVOKABLE void titleBarDoubleClicked(QObject *window);
     void setInvertPages(bool on);
     bool dark() const { return m_dark; }
     bool canInvertPages() const

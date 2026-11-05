@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QRect>
+#include <QRectF>
 #include <QRegion>
 #include <QSize>
 #include <QUrl>
@@ -64,6 +65,10 @@ class DesktopPet : public QObject {
     Q_PROPERTY(int backdropStrength READ backdropStrength WRITE setBackdropStrength NOTIFY backdropChanged)
     Q_PROPERTY(QString backdropAlign READ backdropAlign WRITE setBackdropAlign NOTIFY backdropChanged)
     Q_PROPERTY(int backdropScale READ backdropScale WRITE setBackdropScale NOTIFY backdropChanged)
+    // Also through PDF pages, under the ink, as strong as around them.
+    Q_PROPERTY(bool backdropThroughPages READ backdropThroughPages WRITE setBackdropThroughPages NOTIFY backdropChanged)
+    // Photos added as faces are cut out to their subject (macOS 14 and later).
+    Q_PROPERTY(bool liftsPhotos READ liftsSubjects CONSTANT)
 
 public:
     explicit DesktopPet(ResearchStore *store = nullptr, QObject *parent = nullptr);
@@ -103,6 +108,8 @@ public:
     void setBackdropAlign(const QString &align);
     int backdropScale() const { return m_backdropScale; }
     void setBackdropScale(int percent);
+    bool backdropThroughPages() const { return m_backdropThroughPages; }
+    void setBackdropThroughPages(bool on);
 
     // One pet as in pets (empty when there is none by that id).
     Q_INVOKABLE QVariantMap pet(const QString &id) const;
@@ -129,13 +136,34 @@ public:
     Q_INVOKABLE void clearBackdrop();
     // Pictures as kept in the data folder: a copy no larger than needed (an animated GIF or WebP as it is, to
     // keep moving), with its aspect and whether it has a transparent background. Empty file when unreadable.
+    // A cut-out (most of its border transparent) is trimmed to what is drawn; with lift, a photo with a background
+    // is cut out to its subject where the system can (macOS 14 and later), and the photo is kept as the original.
+    // An animation keeps its file: crop is the part of it that is drawn (0-1 of its size), aspect that part's.
     struct Kept {
         QString file;
         qreal aspect = 1;
         bool animated = false;
         bool cutout = false;
+        QString original;
+        QRectF crop;
+        qreal imageAspect = 1;
     };
-    static Kept keepPicture(const QString &source, const QString &folder, const QString &stem, int longest);
+    static Kept keepPicture(
+        const QString &source, const QString &folder, const QString &stem, int longest, bool lift = false);
+    // A cut-out's share of transparent border, and the smallest rectangle holding what is drawn.
+    static qreal transparentBorder(const QImage &image);
+    // The share of the picture that is see-through.
+    static qreal transparentShare(const QImage &image);
+    // A cut-out: a picture on a transparent ground, as drawn or as kept (trimmed).
+    static bool isCutout(const QImage &image);
+    static QRect visibleBounds(const QImage &image);
+    // The subject of a photo on a transparent ground (macOS 14 and later); null elsewhere or when none is found.
+    static QImage liftSubject(const QImage &image);
+    static bool liftsSubjects();
+    // A face that was cut out from a photo goes back to the photo as it was.
+    Q_INVOKABLE void useOriginalFace(const QString &id, const QString &mood, int index);
+    // The same for the profile picture.
+    Q_INVOKABLE void useOriginalProfile(const QString &id);
 
     // Where a pet window of this size goes: where it was left while that is still on a screen, else the
     // bottom right of the main screen.
@@ -191,6 +219,7 @@ private:
     int m_backdropStrength = 25;
     QString m_backdropAlign = "right";
     int m_backdropScale = 70;
+    bool m_backdropThroughPages = true;
     ResearchStore *m_store = nullptr;
     bool m_enabled = false;
     bool m_dormant = false;

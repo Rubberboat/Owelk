@@ -1255,5 +1255,36 @@ Item {
             verify(!researchStore.fileExists(researchStore.fileUrl(path + ".missing")))
             verify(researchStore.fileExists(fixtureSource))
         }
+        function test_theBackgroundPictureShowsThroughThePagesUnderTheInk() {
+            const around = findChild(canvas, "pdfBackdrop")
+            tryVerify(function() { return findChild(canvas, "pagePicture0") !== null })
+            const page = findChild(canvas, "pagePicture0"), paper = findChild(canvas, "paperPage0")
+            verify(!around.visible && !page.visible, "nothing without a picture")
+            verify(DesktopPet.setBackdropFile(testInput.pictureFixture("reader-bg.png", 300, 200, false)))
+            try {
+                verify(around.visible)
+                verify(page.visible)
+                compare(page.parent, paper)
+                // Under the ink: before the page's picture among the paper's children.
+                const children = Array.prototype.slice.call(paper.children)
+                verify(children.indexOf(page) >= 0)
+                verify(children.indexOf(page) < children.indexOf(findChild(canvas, "pageImage0")))
+                // The part of the picture behind the page, where it is around the page.
+                const inside = findChild(page, "backdropImage"), outside = findChild(around, "backdropImage")
+                const a = inside.mapToItem(canvas, 0, 0), b = outside.mapToItem(canvas, 0, 0)
+                fuzzyCompare(a.x, b.x, 1)
+                fuzzyCompare(a.y, b.y, 1)
+                fuzzyCompare(inside.width, outside.width, 1)
+                fuzzyCompare(inside.height, outside.height, 1)
+                fuzzyCompare(inside.opacity, outside.opacity, .001)
+                // Turned off, only around the pages.
+                DesktopPet.backdropThroughPages = false
+                verify(!page.visible)
+                verify(around.visible)
+            } finally {
+                DesktopPet.backdropThroughPages = true
+                DesktopPet.clearBackdrop()
+            }
+        }
     }
 }

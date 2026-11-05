@@ -158,6 +158,7 @@ Rectangle {
     // The background picture behind Home (its boxes stay as they are).
     PictureLayer { objectName: "homeBackdrop"; anchors.fill: parent }
     Flickable {
+        id: homeFlick
         anchors.fill: parent
         clip: true
         contentWidth: width
@@ -530,6 +531,19 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+    // The empty strip along the top reads as part of the title bar above it: a double-click there makes the
+    // window large and back, as on the title bar (while Home is at its top, so nothing else is under it).
+    Item {
+        objectName: "homeTopStrip"
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 26
+        TapHandler {
+            objectName: "homeTopZoom"
+            enabled: homeFlick.contentY < 4
+            acceptedButtons: Qt.LeftButton
+            onDoubleTapped: if (root.Window.window) Theme.titleBarDoubleClicked(root.Window.window)
         }
     }
     PaperMenu {

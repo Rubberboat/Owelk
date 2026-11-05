@@ -84,6 +84,17 @@ public:
     Q_INVOKABLE QUrl pictureFixture(const QString &name, int width, int height, bool cutout) const
     {
         const auto path = m_directory.filePath(name);
+        // A 20×20 animation on a transparent ground: a 10×10 square at x 2, then at x 8 (both at y 4).
+        if (name.startsWith("cut-") && name.endsWith(".gif")) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly))
+                file.write(QByteArray::fromBase64("R0lGODlhFAAUAIEAAAAAAMgeHgAAAAAAACH/"
+                                                  "C05FVFNDQVBFMi4wAwEAAAAh+QQJCgAAACwAAAAAFAAUAAAIOQABCBxIsKDBgwgT"
+                                                  "KlzIkGCAhxAjKoxIMcDEihAvYrSYcONDjRhBVhRJkaTEjh4bqlzJsqXLlywDAgAh+"
+                                                  "QQJCgAAACwIAAQACgAKAIEAAADIHh4AAAAA"
+                                                  "AAAIEgADCBxIsKDBgwgTKlzIsGHCgAA7"));
+            return QUrl::fromLocalFile(path);
+        }
         if (name.endsWith(".gif")) {
             QFile file(path);
             if (file.open(QIODevice::WriteOnly))
@@ -98,6 +109,9 @@ public:
         if (cutout) {
             QPainter painter(&image);
             painter.fillRect(width / 4, height / 8, width / 2, height * 3 / 4, QColor("#c33"));
+            // A hole in the middle: still see-through in part once trimmed to what is drawn.
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.fillRect(width * 3 / 8, height * 3 / 8, width / 4, height / 4, Qt::transparent);
         }
         image.save(path);
         return QUrl::fromLocalFile(path);

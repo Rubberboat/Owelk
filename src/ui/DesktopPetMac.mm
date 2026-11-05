@@ -2,10 +2,13 @@
 #include <QCursor>
 #include <QGuiApplication>
 #include <QHash>
+#include <QImage>
 #include <QPointer>
 #include <QRegion>
 #include <QWindow>
 #import <AppKit/AppKit.h>
+#import <CoreImage/CoreImage.h>
+#import <Vision/Vision.h>
 #import <objc/message.h>
 
 void desktopPetFloatEverywhere(QWindow *window)
@@ -172,4 +175,62 @@ bool desktopPetPassThrough(QWindow *window, const QRegion &region)
         update();
     }
     return true;
+}
+
+bool desktopPetCanLiftSubjects()
+{
+    if (@available(macOS 14.0, *)) return true;
+    return false;
+}
+
+// The subject of a photo (a person, an animal, a thing in front) on a transparent ground, cropped to it: what
+// macOS's "lift subject" does (Vision, macOS 14 and later). Null when there is none or the system cannot.
+QImage desktopPetLiftSubject(const QImage &image)
+{
+    if (image.isNull()) return {};
+    if (@available(macOS 14.0, *)) {
+        @autoreleasepool {
+            CGImageRef photo = image.convertToFormat(QImage::Format_ARGB32).toCGImage();
+            if (!photo) return {};
+            VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:photo options:@{}];
+            VNGenerateForegroundInstanceMaskRequest *request = [[VNGenerateForegroundInstanceMaskRequest alloc] init];
+            NSError *error = nil;
+            QImage result;
+            if ([handler performRequests:@[ request ] error:&error]) {
+                VNInstanceMaskObservation *found = request.results.firstObject;
+                if (found && found.allInstances.count > 0) {
+                    CVPixelBufferRef masked = [found generateMaskedImageOfInstances:found.allInstances
+                                                                 fromRequestHandler:handler
+                                                           croppedToInstancesExtent:YES
+                                                                              error:&error];
+                    if (masked) {
+                        CIImage *picture = [CIImage imageWithCVPixelBuffer:masked];
+                        CIContext *context = [CIContext contextWithOptions:nil];
+                        CGImageRef subject = [context createCGImage:picture fromRect:picture.extent];
+                        if (subject) {
+                            const size_t width = CGImageGetWidth(subject), height = CGImageGetHeight(subject);
+                            QImage drawn(int(width), int(height), QImage::Format_ARGB32_Premultiplied);
+                            drawn.fill(Qt::transparent);
+                            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+                            CGContextRef bitmap
+                                = CGBitmapContextCreate(drawn.bits(), width, height, 8, drawn.bytesPerLine(), space,
+                                    kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+                            if (bitmap) {
+                                CGContextDrawImage(bitmap, CGRectMake(0, 0, width, height), subject);
+                                CGContextRelease(bitmap);
+                                result = drawn.convertToFormat(QImage::Format_ARGB32);
+                            }
+                            CGColorSpaceRelease(space);
+                            CGImageRelease(subject);
+                        }
+                    }
+                }
+            }
+            [request release];
+            [handler release];
+            CGImageRelease(photo);
+            return result;
+        }
+    }
+    return {};
 }

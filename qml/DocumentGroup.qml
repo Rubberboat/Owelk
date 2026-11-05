@@ -152,8 +152,8 @@ Rectangle {
         if (tabs.itemAt(x + tabs.contentX, y + tabs.contentY)) return false
         const win = root.Window.window
         if (!win) return false
-        if (win.visibility === Window.Maximized || win.visibility === Window.FullScreen) win.showNormal()
-        else win.showMaximized()
+        // As on the title bar above it: large and back (on macOS as the system settings choose).
+        Theme.titleBarDoubleClicked(win)
         return true
     }
     function finishNaming(text) {

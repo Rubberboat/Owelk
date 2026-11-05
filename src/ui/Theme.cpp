@@ -242,6 +242,12 @@ void Theme::styleWindow(QObject *window)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::styleTitleBar);
 #endif
     styleTitleBar();
+    WindowChrome::watchTitleBar(target);
+}
+
+void Theme::titleBarDoubleClicked(QObject *window)
+{
+    WindowChrome::titleBarDoubleClicked(qobject_cast<QWindow *>(window));
 }
 
 void Theme::styleTitleBar()

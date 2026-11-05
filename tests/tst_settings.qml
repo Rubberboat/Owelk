@@ -52,6 +52,24 @@ Item {
             verify(!customize.enabled)
             tryVerify(function() { const seed = visualChild(settings.contentItem, "seed-window"); return seed !== null && seed.visible })
         }
+        function test_theBackgroundPictureCanStayOffThePages() {
+            settings.openPage("appearance"); tryCompare(settings, "opened", true)
+            tryVerify(function() { return page() !== null })
+            const pages = visualChild(settings.contentItem, "backdropPages")
+            verify(pages !== null)
+            verify(!pages.visible, "only with a picture")
+            verify(DesktopPet.setBackdropFile(testInput.pictureFixture("settings-pages-bg.png", 300, 200, false)))
+            try {
+                tryVerify(function() { return pages.visible })
+                verify(pages.checked, "through the pages unless turned off")
+                pages.toggle(); pages.toggled()
+                compare(DesktopPet.backdropThroughPages, false)
+                compare(researchStore.setting("pet.backdropThroughPages"), "0")
+            } finally {
+                DesktopPet.backdropThroughPages = true
+                DesktopPet.clearBackdrop()
+            }
+        }
         function test_desktopPet() {
             settings.openPage("appearance"); tryCompare(settings, "opened", true)
             tryVerify(function() { return page() !== null })

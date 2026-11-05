@@ -9,8 +9,29 @@
 #include <dwmapi.h>
 #endif
 
-// macOS: WindowChromeMac.mm.
-#ifndef Q_OS_MACOS
+// The plain toggle: maximized and back, full screen back to normal.
+static void toggleMaximized(QWindow *window)
+{
+    if (!window) return;
+    if (window->visibility() == QWindow::Maximized || window->visibility() == QWindow::FullScreen)
+        window->showNormal();
+    else
+        window->showMaximized();
+}
+
+// macOS: WindowChromeMac.mm (it falls back to this one off the Cocoa platform, as in the tests).
+#ifdef Q_OS_MACOS
+void windowChromeToggleMaximized(QWindow *window)
+{
+    toggleMaximized(window);
+}
+#else
+void WindowChrome::titleBarDoubleClicked(QWindow *window)
+{
+    toggleMaximized(window);
+}
+void WindowChrome::watchTitleBar(QWindow *) { }
+
 void WindowChrome::apply(QWindow *window, bool follow, const QColor &color, const QColor &text, bool dark)
 {
 #ifdef Q_OS_WIN

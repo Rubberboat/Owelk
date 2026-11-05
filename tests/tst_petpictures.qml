@@ -61,14 +61,50 @@ Item {
             compare(pet.faces.think.frames.length, 2)
             verify(!pet.faces.think.frames[0].animated)
             verify(String(pet.faces.think.frames[0].url).endsWith(".png"))
-            fuzzyCompare(pet.faces.think.frames[0].aspect, .6, .01)
+            // Trimmed to what is drawn (the fixture's middle half across, three quarters down), so it stands on the
+            // bottom of its window: 60×150 of 120×200.
+            fuzzyCompare(pet.faces.think.frames[0].aspect, .4, .01)
+            verify(!pet.faces.think.frames[0].lifted, "already cut out")
             compare(pet.faces.think.mode, "random")
             DesktopPet.setPetFaceMode(id, "think", "cycle")
             compare(DesktopPet.pet(id).faces.think.mode, "cycle")
-            // A photo for its profile (kept as JPEG).
+            // An animated cut-out keeps its file and shows only the part its frames draw: a 10×10 square at x 2 and
+            // at x 8 of 20×20, so x 2 to 18 and y 4 to 14.
+            compare(DesktopPet.addPetFaces(id, "happy", [testInput.pictureFixture("cut-move.gif", 0, 0, false)]), 1)
+            const moving = DesktopPet.pet(id).faces.happy.frames[0]
+            verify(moving.animated)
+            fuzzyCompare(moving.crop.x, .1, .001); fuzzyCompare(moving.crop.y, .2, .001)
+            fuzzyCompare(moving.crop.width, .8, .001); fuzzyCompare(moving.crop.height, .5, .001)
+            fuzzyCompare(moving.aspect, 1.6, .01)
+            fuzzyCompare(moving.imageAspect, 1, .01)
+            // A photo with a background: cut out to its subject where the system can (macOS 14 and later), the
+            // photo kept to go back to; elsewhere it stays the photo.
+            compare(DesktopPet.addPetFaces(id, "sleepy", [testInput.pictureFixture("photo-face.png", 120, 90, false)]), 1)
+            const photo = DesktopPet.pet(id).faces.sleepy.frames[0]
+            if (!DesktopPet.liftsPhotos) {
+                verify(String(photo.url).endsWith(".jpg"))
+                verify(!photo.lifted)
+                fuzzyCompare(photo.aspect, 120 / 90, .01)
+                // Nothing to go back to.
+                DesktopPet.useOriginalFace(id, "sleepy", 0)
+                compare(String(DesktopPet.pet(id).faces.sleepy.frames[0].url), String(photo.url))
+            }
+            // A photo for its profile (kept as JPEG). The first one is the background too, while there is none.
+            DesktopPet.clearBackdrop()
             verify(DesktopPet.setPetProfile(id, testInput.pictureFixture("profile.png", 300, 400, false)))
             pet = DesktopPet.pet(id)
             verify(String(pet.profile).endsWith(".jpg"))
+            if (!DesktopPet.liftsPhotos) {
+                verify(!pet.profileLifted)
+                DesktopPet.useOriginalProfile(id)
+                compare(String(DesktopPet.pet(id).profile), String(pet.profile), "nothing to go back to")
+            }
+            const background = DesktopPet.backdrop.toString()
+            verify(background.length > 0)
+            verify(!DesktopPet.backdropCutout)
+            fuzzyCompare(DesktopPet.backdropAspect, .75, .01)
+            verify(DesktopPet.setPetProfile(id, testInput.pictureFixture("profile2.png", 300, 400, false)))
+            compare(DesktopPet.backdrop.toString(), background, "a background already chosen stays")
             verify(!DesktopPet.setPetProfile(id, Qt.resolvedUrl("tst_petpictures.qml")), "not a picture")
             // Up to six for a moment.
             const many = []
@@ -105,9 +141,9 @@ Item {
             compare(pet.mood, "usual")
             compare(String(pet.shown), String(DesktopPet.pet(id).faces.usual.frames[0].url))
             verify(!pet.animated)
-            // As wide as its pictures, as tall as the pets' size.
+            // As wide as its pictures (trimmed to what they draw: 50×120 of 100×160), as tall as the pets' size.
             compare(pet.height, DesktopPet.height + pet.headroom)
-            compare(pet.width, Math.round(DesktopPet.height * 100 / 160))
+            compare(pet.width, Math.max(40, Math.round(DesktopPet.height * 50 / 120)))
             // Clicked: its poked face, else the usual one; a click opens nothing.
             openSpy.target = pet; openSpy.clear()
             findChild(pet, "petPictureTap").tapped(null, Qt.LeftButton)
@@ -118,13 +154,24 @@ Item {
             tryCompare(pet, "faceShown", "poke")
             compare(String(pet.shown), String(DesktopPet.pet(id).faces.poke.frames[0].url))
             tryCompare(pet, "poking", false, 3000)
-            // An answer being written: thinking (an animated face moves).
-            DesktopPet.addPetFaces(id, "think", [testInput.pictureFixture("think.gif", 0, 0, false)])
+            // An answer being written: thinking (an animated face moves, only its drawn part shown, standing at the
+            // bottom middle).
+            DesktopPet.addPetFaces(id, "think", [testInput.pictureFixture("cut-think.gif", 0, 0, false)])
             fakeAi.started(5, "thread-5", "codex", "model", false)
             compare(pet.mood, "think")
             tryCompare(pet, "faceShown", "think")
             verify(pet.animated)
-            verify(findChild(pet, "petAnimation").playing)
+            const animation = findChild(pet, "petAnimation"), area = findChild(pet, "petAnimationArea")
+            verify(animation.playing)
+            compare(pet.width, Math.round(DesktopPet.height * 1.6), "as wide as its widest face")
+            // (The window grows first, then what is in it.)
+            tryVerify(function() { return Math.abs(area.height - DesktopPet.height) <= 1 })
+            fuzzyCompare(area.width, DesktopPet.height * 1.6, 1)
+            verify(area.clip)
+            fuzzyCompare(animation.width, area.width / .8, 1)
+            fuzzyCompare(animation.height, area.height / .5, 1)
+            fuzzyCompare(animation.x, -.1 * animation.width, 1)
+            fuzzyCompare(animation.y, -.2 * animation.height, 1)
             // Done: happy, else talking's face, else the usual one; only a double click opens the answer.
             fakeAi.finished(5, "the answer", {})
             compare(pet.mood, "happy")
@@ -182,9 +229,11 @@ Item {
             DesktopPet.addPetFaces(pet.id, "usual", [testInput.pictureFixture("w-usual.png", 80, 120, true), testInput.pictureFixture("w-usual2.png", 80, 120, true)])
             tryVerify(function() { return inside("petsFace-usual-1") !== null })
             verify(inside("petsFaceMode-usual").visible)
-            // Its profile can be the background.
+            // Its profile can be the background (the first one is, while there is none).
             verify(!inside("petsBackdrop").enabled)
             verify(DesktopPet.setPetProfile(pet.id, testInput.pictureFixture("w-profile.png", 90, 120, true)))
+            verify(DesktopPet.backdrop.toString().length > 0)
+            DesktopPet.clearBackdrop()
             tryVerify(function() { return inside("petsBackdrop").enabled })
             inside("petsBackdrop").clicked()
             verify(DesktopPet.backdrop.toString().length > 0)
@@ -211,16 +260,31 @@ Item {
         function test_theBackgroundPictureStandsOrFills() {
             const layer = createTemporaryObject(layerComponent, null)
             verify(!layer.visible)
-            // A cut-out stands at the bottom on the right, at the chosen share of the height.
+            // A cut-out stands at the bottom on the right, at the chosen share of the height (trimmed to what it
+            // draws: 100×300 of 200×400).
             verify(DesktopPet.setBackdropFile(testInput.pictureFixture("bg-cut.png", 200, 400, true)))
             verify(DesktopPet.backdropCutout)
-            fuzzyCompare(DesktopPet.backdropAspect, .5, .01)
+            fuzzyCompare(DesktopPet.backdropAspect, 1 / 3, .01)
             verify(layer.visible)
             const image = findChild(layer, "backdropImage")
             DesktopPet.backdropScale = 100
-            compare(image.height, 300)
-            compare(image.x + image.width, 400)
-            compare(image.y + image.height, 300)
+            fuzzyCompare(image.height, 300, .5)
+            fuzzyCompare(image.x + image.width, 400, .5)
+            fuzzyCompare(image.y + image.height, 300, .5)
+            // A layer on part of the area (a page) shows the same part of the picture, while it goes through pages.
+            const part = createTemporaryObject(layerComponent, null, {page: true, width: 120, height: 200, areaWidth: 400, areaHeight: 300, origin: Qt.point(250, 60)})
+            const partImage = findChild(part, "backdropImage")
+            verify(part.visible)
+            verify(part.clip)
+            fuzzyCompare(partImage.x, image.x - 250, .5)
+            fuzzyCompare(partImage.y, image.y - 60, .5)
+            fuzzyCompare(partImage.width, image.width, .5)
+            DesktopPet.backdropThroughPages = false
+            verify(!part.visible)
+            verify(layer.visible, "around the pages it stays")
+            compare(researchStore.setting("pet.backdropThroughPages"), "0")
+            DesktopPet.backdropThroughPages = true
+            verify(part.visible)
             DesktopPet.backdropAlign = "left"
             compare(image.x, 0)
             DesktopPet.backdropStrength = 40

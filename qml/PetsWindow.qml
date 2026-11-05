@@ -50,7 +50,10 @@ Window {
         property url source
         property bool animated: false
         property bool removable: true
+        // Cut out of a photo: it can go back to the photo.
+        property bool lifted: false
         signal removeRequested()
+        signal originalRequested()
         width: 44; height: 44; radius: Theme.radiusSmall
         color: "transparent"
         border.width: 1
@@ -78,6 +81,13 @@ Window {
             implicitWidth: 18; implicitHeight: 18; glyphSize: Theme.fontCaption
             icon.name: "close"; description: "Remove"
             onClicked: thumb.removeRequested()
+        }
+        IconButton {
+            visible: thumbHover.hovered && thumb.lifted
+            anchors.left: parent.left; anchors.top: parent.top; anchors.margins: -6
+            implicitWidth: 18; implicitHeight: 18; glyphSize: Theme.fontCaption
+            icon.name: "restore"; description: "Use the photo as it was (with its background)"
+            onClicked: thumb.originalRequested()
         }
         TapHandler { acceptedButtons: Qt.RightButton; enabled: thumb.removable; onTapped: thumb.removeRequested() }
     }
@@ -205,7 +215,9 @@ Window {
                 objectName: "petsPictures"
                 visible: root.picturePet
                 title: root.pet.name || ""
-                note: "Pictures with a transparent background (PNG) stand best; an animated GIF keeps moving. Up to six for each moment, a different one each time or one after another. A moment without faces shows Talking's for news, else Usual, else the profile picture."
+                note: (DesktopPet.liftsPhotos ? "A photo is cut out to the person or thing in it (↺ on a picture brings the photo back); "
+                       : "Pictures with a transparent background (PNG) stand best; ")
+                      + "empty edges are trimmed, and an animated GIF keeps moving. Up to six for each moment, a different one each time or one after another. A moment without faces shows Talking's for news, else Usual, else the profile picture. The first profile picture is the background too, while there is none."
                 SettingsRow {
                     label: "Name"
                     wide: true
@@ -221,9 +233,12 @@ Window {
                     label: "Profile picture"
                     detail: "Stands for it here; it can also be the background behind Home and the pages"
                     Thumb {
+                        objectName: "petsProfileThumb"
                         visible: !!root.pet.profile && root.pet.profile.toString().length > 0
                         source: root.pet.profile || ""
                         removable: false
+                        lifted: !!root.pet.profileLifted
+                        onOriginalRequested: DesktopPet.useOriginalProfile(root.pet.id)
                     }
                     Button { objectName: "petsProfile"; text: "Choose…"; onClicked: profileDialog.open() }
                     Button {
@@ -251,7 +266,9 @@ Window {
                                 objectName: "petsFace-" + moment.modelData.mood + "-" + index
                                 source: modelData.url
                                 animated: modelData.animated
+                                lifted: !!modelData.lifted
                                 onRemoveRequested: DesktopPet.removePetFace(root.pet.id, moment.modelData.mood, index)
+                                onOriginalRequested: DesktopPet.useOriginalFace(root.pet.id, moment.modelData.mood, index)
                             }
                         }
                         IconButton {

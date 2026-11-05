@@ -249,23 +249,36 @@ Window {
                 objectName: "petPicture"
                 anchors.fill: parent
                 visible: !pet.animated
-                source: !pet.animated && Screen.width > 0 ? pet.shown : ""
+                // From the face itself, so a moment's change never hands an animation to it (or the reverse).
+                source: Screen.width <= 0 ? "" : pet.current ? (pet.current.animated ? "" : pet.current.url) : pet.profile
                 fillMode: Image.PreserveAspectFit
                 verticalAlignment: Image.AlignBottom
                 sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
                 asynchronous: true
                 onStatusChanged: if (status === Image.Ready) fitLater.restart()
             }
-            AnimatedImage {
-                objectName: "petAnimation"
-                anchors.fill: parent
+            // An animation shows only the part its frames draw (crop, 0-1 of its size), standing at the bottom middle.
+            Item {
+                id: moving
+                objectName: "petAnimationArea"
+                readonly property var crop: pet.current && pet.current.crop ? pet.current.crop : ({x: 0, y: 0, width: 1, height: 1})
+                readonly property real partAspect: pet.current ? pet.current.aspect : 1
+                readonly property real shownHeight: Math.min(parent.height, parent.width / Math.max(.01, partAspect))
                 visible: pet.animated
-                source: pet.animated ? pet.shown : ""
-                playing: visible && !DesktopPet.dormant
-                fillMode: Image.PreserveAspectFit
-                verticalAlignment: Image.AlignBottom
-                asynchronous: true
-                onStatusChanged: if (status === Image.Ready) fitLater.restart()
+                clip: true
+                width: shownHeight * partAspect; height: shownHeight
+                x: (parent.width - width) / 2; y: parent.height - height
+                AnimatedImage {
+                    objectName: "petAnimation"
+                    width: moving.width / moving.crop.width; height: moving.height / moving.crop.height
+                    x: -moving.crop.x * width; y: -moving.crop.y * height
+                    source: pet.current && pet.current.animated ? pet.current.url : ""
+                    // Once loaded too: a picture that stopped by itself leaves it stopped.
+                    playing: moving.visible && !DesktopPet.dormant && status === AnimatedImage.Ready
+                    fillMode: Image.Stretch
+                    asynchronous: true
+                    onStatusChanged: if (status === Image.Ready) fitLater.restart()
+                }
             }
         }
     }

@@ -297,7 +297,7 @@ ColumnLayout {
     SettingsGroup {
         objectName: "backdropGroup"
         title: "Background picture"
-        note: "Shown behind Home and around PDF pages; the pages, lists and boxes stay as they are. A picture with a transparent background stands at the bottom; a photo fills the space."
+        note: "Shown behind Home, around PDF pages and through them; lists and boxes stay as they are, and so do the interface's colors. A picture with a transparent background stands at the bottom; a photo fills the space."
         SettingsRow {
             label: "Picture"
             Rectangle {
@@ -325,6 +325,12 @@ ColumnLayout {
                 value: DesktopPet.backdropStrength
                 onMoved: DesktopPet.backdropStrength = value
             }
+        }
+        SettingsRow {
+            visible: DesktopPet.backdrop.toString().length > 0
+            label: "Through the pages"
+            detail: "Under the ink of PDF pages, as strong as around them"
+            Switch { objectName: "backdropPages"; checked: DesktopPet.backdropThroughPages; onToggled: DesktopPet.backdropThroughPages = checked }
         }
         SettingsRow {
             visible: DesktopPet.backdrop.toString().length > 0

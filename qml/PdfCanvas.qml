@@ -694,7 +694,7 @@ Item {
     }
 
     // The background picture around the pages (Settings › Appearance › Background picture).
-    PictureLayer { objectName: "pdfBackdrop"; anchors.fill: parent }
+    PictureLayer { id: backdropLayer; objectName: "pdfBackdrop"; anchors.fill: parent }
     ListView {
         id: pages
         objectName: "pageList"
@@ -880,6 +880,16 @@ Item {
                 height: pageHolder.height
                 anchors.horizontalCenter: parent.horizontalCenter
                 color: root.invertPages ? Theme.paperInverted : Theme.paper
+
+                // The background picture through the paper, under the ink: the part of it behind this page, as
+                // strong as around the pages (Settings › Appearance › Background picture).
+                PictureLayer {
+                    objectName: "pagePicture" + pageHolder.index
+                    anchors.fill: parent
+                    page: true
+                    areaWidth: backdropLayer.width; areaHeight: backdropLayer.height
+                    origin: Qt.point(pageHolder.x + paper.x - pages.contentX, pageHolder.y + paper.y - pages.contentY)
+                }
 
                 PdfPageImage {
                     id: pageImage

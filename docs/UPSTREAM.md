@@ -40,4 +40,4 @@ Commits not listed below are undecided.
 | bb8b2a8 | Mouse Back/Forward: left out with the For You port (noted with 7048e9f). |
 | 959f08e (CI part) | Only its test change was taken (a5c53df). |
 | 8c4b564, aeb7218, 777fc77 (focus mode, app icon) | Only the desktop pet's window, service and settings were taken; this fork has its own reading focus. |
-| Picture theme colours (Theme.cpp's picture palette, ImagePalette) | 2026-11-05: the picture shows behind Home and the pages only; the interface keeps its theme's colours. |
+| Picture theme colours (Theme.cpp's picture palette, ImagePalette) | 2026-11-05: the picture shows behind Home, around and through the pages; the interface keeps its theme's colours. |

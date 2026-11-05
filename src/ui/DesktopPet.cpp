@@ -24,6 +24,8 @@ bool desktopPetLeftButtonDown();
 void desktopPetOrderFront(QWindow *window);
 void desktopPetLevelBelow(QWindow *window);
 void desktopPetWatchDormancy(DesktopPet *pet);
+QImage desktopPetLiftSubject(const QImage &image);
+bool desktopPetCanLiftSubjects();
 #endif
 
 DesktopPet::DesktopPet(ResearchStore *store, QObject *parent) : QObject(parent), m_store(store)
@@ -52,6 +54,7 @@ DesktopPet::DesktopPet(ResearchStore *store, QObject *parent) : QObject(parent),
     if (const auto align = m_store->setting("pet.backdropAlign"); align == "left" || align == "center")
         m_backdropAlign = align;
     m_backdropScale = qBound(40, m_store->setting("pet.backdropScale", "70").toInt(), 100);
+    m_backdropThroughPages = m_store->setting("pet.backdropThroughPages", "1") == "1";
 }
 
 QString DesktopPet::pictureFolder() const
@@ -102,8 +105,14 @@ QVariantMap DesktopPet::pet(const QString &id) const
         QVariantList frames;
         for (const auto &value : kept.value(mood).toArray()) {
             const auto face = value.toObject();
-            frames.append(QVariantMap{{"url", url(face.value("file").toString())},
-                {"aspect", face.value("aspect").toDouble(1)}, {"animated", face.value("animated").toBool()}});
+            QVariantMap frame{{"url", url(face.value("file").toString())}, {"aspect", face.value("aspect").toDouble(1)},
+                {"animated", face.value("animated").toBool()}, {"lifted", face.contains("original")},
+                {"imageAspect", face.value("imageAspect").toDouble(face.value("aspect").toDouble(1))}};
+            if (const auto crop = face.value("crop").toArray(); crop.size() == 4)
+                frame.insert("crop",
+                    QVariantMap{{"x", crop[0].toDouble()}, {"y", crop[1].toDouble()}, {"width", crop[2].toDouble()},
+                        {"height", crop[3].toDouble()}});
+            frames.append(frame);
         }
         if (!frames.isEmpty())
             faces.insert(mood, QVariantMap{{"frames", frames}, {"mode", modes.value(mood).toString("random")}});
@@ -112,7 +121,7 @@ QVariantMap DesktopPet::pet(const QString &id) const
     const auto profile = pet.value("profile").toObject();
     return {{"id", id}, {"kind", cat ? "cat" : "picture"}, {"name", cat ? name() : pet.value("name").toString()},
         {"on", pet.value("on").toBool()}, {"profile", url(profile.value("file").toString())},
-        {"profileAspect", profile.value("aspect").toDouble(1)},
+        {"profileAspect", profile.value("aspect").toDouble(1)}, {"profileLifted", profile.contains("original")},
         {"pictured", cat || !profile.isEmpty() || !faces.isEmpty()}, {"faces", faces}};
 }
 
@@ -153,9 +162,13 @@ bool DesktopPet::removePet(const QString &id)
     const auto pet = m_pets[index].toObject();
     const QDir folder(pictureFolder());
     QFile::remove(folder.filePath(pet.value("profile").toObject().value("file").toString()));
+    QFile::remove(folder.filePath(pet.value("profile").toObject().value("original").toString()));
     for (const auto &frames : pet.value("faces").toObject())
-        for (const auto &face : frames.toArray())
+        for (const auto &face : frames.toArray()) {
             QFile::remove(folder.filePath(face.toObject().value("file").toString()));
+            if (const auto original = face.toObject().value("original").toString(); !original.isEmpty())
+                QFile::remove(folder.filePath(original));
+        }
     m_pets.removeAt(index);
     if (m_store) m_store->setSetting("pet.position." + id, "");
     savePets();
@@ -203,9 +216,14 @@ int DesktopPet::addPetFaces(const QString &id, const QString &mood, const QVaria
         if (frames.size() >= 6) break;
         const auto url = value.toUrl();
         if (!url.isLocalFile()) continue;
-        const auto kept = keepPicture(url.toLocalFile(), pictureFolder(), id + "-" + mood, 1200);
+        const auto kept = keepPicture(url.toLocalFile(), pictureFolder(), id + "-" + mood, 1200, true);
         if (kept.file.isEmpty()) continue;
-        frames.append(QJsonObject{{"file", kept.file}, {"aspect", kept.aspect}, {"animated", kept.animated}});
+        QJsonObject face{{"file", kept.file}, {"aspect", kept.aspect}, {"animated", kept.animated},
+            {"imageAspect", kept.imageAspect}};
+        if (!kept.original.isEmpty()) face.insert("original", kept.original);
+        if (!kept.crop.isNull())
+            face.insert("crop", QJsonArray{kept.crop.x(), kept.crop.y(), kept.crop.width(), kept.crop.height()});
+        frames.append(face);
         ++added;
     }
     if (!added) return 0;
@@ -225,6 +243,8 @@ void DesktopPet::removePetFace(const QString &id, const QString &mood, int at)
     auto frames = faces.value(mood).toArray();
     if (at < 0 || at >= frames.size()) return;
     QFile::remove(QDir(pictureFolder()).filePath(frames[at].toObject().value("file").toString()));
+    if (const auto original = frames[at].toObject().value("original").toString(); !original.isEmpty())
+        QFile::remove(QDir(pictureFolder()).filePath(original));
     frames.removeAt(at);
     if (frames.isEmpty())
         faces.remove(mood);
@@ -252,14 +272,62 @@ bool DesktopPet::setPetProfile(const QString &id, const QUrl &file)
 {
     const int index = petIndex(id);
     if (index < 0 || !file.isLocalFile() || m_pets[index].toObject().value("kind").toString() == "cat") return false;
-    const auto kept = keepPicture(file.toLocalFile(), pictureFolder(), id + "-profile", 1200);
+    const auto kept = keepPicture(file.toLocalFile(), pictureFolder(), id + "-profile", 1200, true);
     if (kept.file.isEmpty()) return false;
     auto pet = m_pets[index].toObject();
-    QFile::remove(QDir(pictureFolder()).filePath(pet.value("profile").toObject().value("file").toString()));
-    pet.insert("profile", QJsonObject{{"file", kept.file}, {"aspect", kept.aspect}, {"animated", kept.animated}});
+    const auto old = pet.value("profile").toObject();
+    QFile::remove(QDir(pictureFolder()).filePath(old.value("file").toString()));
+    if (const auto original = old.value("original").toString(); !original.isEmpty())
+        QFile::remove(QDir(pictureFolder()).filePath(original));
+    QJsonObject profile{{"file", kept.file}, {"aspect", kept.aspect}, {"animated", kept.animated}};
+    if (!kept.original.isEmpty()) profile.insert("original", kept.original);
+    pet.insert("profile", profile);
     m_pets[index] = pet;
     savePets();
+    // The first profile picture becomes the background too, while there is none.
+    if (m_backdrop.isEmpty()) setBackdropFile(QUrl::fromLocalFile(QDir(pictureFolder()).filePath(kept.file)));
     return true;
+}
+
+void DesktopPet::useOriginalProfile(const QString &id)
+{
+    const int index = petIndex(id);
+    if (index < 0) return;
+    auto pet = m_pets[index].toObject();
+    const auto profile = pet.value("profile").toObject();
+    const auto original = profile.value("original").toString();
+    const QDir folder(pictureFolder());
+    if (original.isEmpty() || !QFile::exists(folder.filePath(original))) return;
+    QFile::remove(folder.filePath(profile.value("file").toString()));
+    const QImageReader reader(folder.filePath(original));
+    const auto size = reader.size();
+    const qreal aspect = size.height() > 0 ? qreal(size.width()) / size.height() : 1;
+    pet.insert("profile", QJsonObject{{"file", original}, {"aspect", aspect}, {"animated", false}});
+    m_pets[index] = pet;
+    savePets();
+}
+
+void DesktopPet::useOriginalFace(const QString &id, const QString &mood, int at)
+{
+    const int index = petIndex(id);
+    if (index < 0) return;
+    auto pet = m_pets[index].toObject();
+    auto faces = pet.value("faces").toObject();
+    auto frames = faces.value(mood).toArray();
+    if (at < 0 || at >= frames.size()) return;
+    auto face = frames[at].toObject();
+    const auto original = face.value("original").toString();
+    const QDir folder(pictureFolder());
+    if (original.isEmpty() || !QFile::exists(folder.filePath(original))) return;
+    QFile::remove(folder.filePath(face.value("file").toString()));
+    const QImageReader reader(folder.filePath(original));
+    const auto size = reader.size();
+    const qreal aspect = size.height() > 0 ? qreal(size.width()) / size.height() : 1;
+    frames[at] = QJsonObject{{"file", original}, {"aspect", aspect}, {"animated", false}, {"imageAspect", aspect}};
+    faces.insert(mood, frames);
+    pet.insert("faces", faces);
+    m_pets[index] = pet;
+    savePets();
 }
 
 QPoint DesktopPet::placeFor(const QString &id, int width, int height, int index) const
@@ -333,6 +401,14 @@ void DesktopPet::setBackdropAlign(const QString &align)
     emit backdropChanged();
 }
 
+void DesktopPet::setBackdropThroughPages(bool on)
+{
+    if (on == m_backdropThroughPages) return;
+    m_backdropThroughPages = on;
+    save("pet.backdropThroughPages", on ? "1" : "0");
+    emit backdropChanged();
+}
+
 void DesktopPet::setBackdropScale(int percent)
 {
     percent = qBound(40, percent, 100);
@@ -342,7 +418,73 @@ void DesktopPet::setBackdropScale(int percent)
     emit backdropChanged();
 }
 
-DesktopPet::Kept DesktopPet::keepPicture(const QString &source, const QString &folder, const QString &stem, int longest)
+qreal DesktopPet::transparentBorder(const QImage &image)
+{
+    if (image.isNull() || !image.hasAlphaChannel()) return 0;
+    int clear = 0, all = 0;
+    const auto count = [&](int x, int y) {
+        ++all;
+        if (qAlpha(image.pixel(x, y)) < 16) ++clear;
+    };
+    for (int x = 0; x < image.width(); ++x) count(x, 0), count(x, image.height() - 1);
+    for (int y = 1; y < image.height() - 1; ++y) count(0, y), count(image.width() - 1, y);
+    return all ? qreal(clear) / all : 0;
+}
+
+qreal DesktopPet::transparentShare(const QImage &image)
+{
+    if (image.isNull() || !image.hasAlphaChannel()) return 0;
+    // Looked at on a grid of about 200×200 points: enough to tell a cut-out from rounded corners.
+    const int step = qMax(1, qMax(image.width(), image.height()) / 200);
+    int clear = 0, all = 0;
+    for (int y = 0; y < image.height(); y += step)
+        for (int x = 0; x < image.width(); x += step) {
+            ++all;
+            if (qAlpha(image.pixel(x, y)) < 16) ++clear;
+        }
+    return all ? qreal(clear) / all : 0;
+}
+bool DesktopPet::isCutout(const QImage &image)
+{
+    // A clear border (as drawn), or a fair share see-through once trimmed to what is drawn (as kept).
+    return transparentBorder(image) > .5 || transparentShare(image) > .08;
+}
+QRect DesktopPet::visibleBounds(const QImage &image)
+{
+    const auto argb = image.convertToFormat(QImage::Format_ARGB32);
+    int left = argb.width(), right = -1, top = argb.height(), bottom = -1;
+    for (int y = 0; y < argb.height(); ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(argb.constScanLine(y));
+        for (int x = 0; x < argb.width(); ++x)
+            if (qAlpha(line[x]) >= 16) {
+                left = qMin(left, x), right = qMax(right, x);
+                top = qMin(top, y), bottom = y;
+            }
+    }
+    return right < 0 ? argb.rect() : QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
+QImage DesktopPet::liftSubject(const QImage &image)
+{
+#ifdef Q_OS_MACOS
+    return desktopPetLiftSubject(image);
+#else
+    Q_UNUSED(image)
+    return {};
+#endif
+}
+
+bool DesktopPet::liftsSubjects()
+{
+#ifdef Q_OS_MACOS
+    return desktopPetCanLiftSubjects();
+#else
+    return false;
+#endif
+}
+
+DesktopPet::Kept DesktopPet::keepPicture(
+    const QString &source, const QString &folder, const QString &stem, int longest, bool lift)
 {
     Kept kept;
     if (folder.isEmpty() || !QDir().mkpath(folder)) return kept;
@@ -350,43 +492,71 @@ DesktopPet::Kept DesktopPet::keepPicture(const QString &source, const QString &f
     reader.setAutoTransform(true);
     if (!reader.canRead()) return kept;
     const QString unique = stem + "-" + QString::number(QDateTime::currentMSecsSinceEpoch());
-    const auto name = [&](const QString &suffix) {
-        auto file = unique + "." + suffix;
+    const auto name = [&](const QString &suffix, const QString &extra = QString()) {
+        auto file = unique + extra + "." + suffix;
         // Several kept within the same millisecond.
         for (int n = 2; QFile::exists(QDir(folder).filePath(file)); ++n)
-            file = QString("%1-%2.%3").arg(unique).arg(n).arg(suffix);
+            file = QString("%1%2-%3.%4").arg(unique, extra).arg(n).arg(suffix);
         return file;
     };
-    const auto transparent = [](const QImage &image) {
-        if (!image.hasAlphaChannel()) return false;
-        const auto argb = image.convertToFormat(QImage::Format_ARGB32);
-        for (int y = 0; y < argb.height(); y += qMax(1, argb.height() / 200)) {
-            const auto *line = reinterpret_cast<const QRgb *>(argb.constScanLine(y));
-            for (int x = 0; x < argb.width(); x += qMax(1, argb.width() / 200))
-                if (qAlpha(line[x]) < 250) return true;
-        }
-        return false;
-    };
-    // An animation stays as it is (frames re-encoded would stand still), unless it is too large to keep.
+    // An animation stays as it is (frames re-encoded would stand still), unless it is too large to keep; a cut-out
+    // one shows only the part its frames draw.
     if (reader.supportsAnimation() && reader.imageCount() > 1 && QFileInfo(source).size() <= 30 * 1024 * 1024) {
         const auto size = reader.size();
-        const auto first = reader.read();
+        QImage first;
+        QRect drawn;
+        // Each read gives the next frame (up to 120 looked at).
+        for (int frame = 0, count = qMin(120, reader.imageCount()); frame < count; ++frame) {
+            const auto image = reader.read();
+            if (image.isNull()) break;
+            if (first.isNull()) first = image;
+            if (image.hasAlphaChannel()) drawn = drawn.united(visibleBounds(image));
+        }
         const auto file = name(QFileInfo(source).suffix().toLower());
         if (first.isNull() || !QFile::copy(source, QDir(folder).filePath(file))) return kept;
-        kept = {file,
-            size.height() > 0 ? qreal(size.width()) / size.height() : qreal(first.width()) / qMax(1, first.height()),
-            true, transparent(first)};
+        const QSize full = size.isValid() ? size : first.size();
+        kept.file = file;
+        kept.animated = true;
+        kept.cutout = isCutout(first);
+        kept.imageAspect = qreal(full.width()) / qMax(1, full.height());
+        kept.aspect = kept.imageAspect;
+        if (kept.cutout && drawn.isValid() && drawn != QRect(QPoint(), full)) {
+            kept.crop = QRectF(qreal(drawn.x()) / full.width(), qreal(drawn.y()) / full.height(),
+                qreal(drawn.width()) / full.width(), qreal(drawn.height()) / full.height());
+            kept.aspect = qreal(drawn.width()) / qMax(1, drawn.height());
+        }
         return kept;
     }
     auto image = reader.read();
     if (image.isNull()) return kept;
     if (qMax(image.width(), image.height()) > longest)
         image = image.scaled(longest, longest, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    const bool cutout = transparent(image);
+    image = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+    bool cutout = isCutout(image);
+    // A photo with a background: its subject alone, the photo kept as the original.
+    if (!cutout && lift) {
+        if (const auto subject = liftSubject(image); !subject.isNull() && transparentShare(subject) > .03) {
+            const auto original = name("jpg", "-original");
+            if (image.save(QDir(folder).filePath(original), "JPG", 90)) {
+                kept.original = original;
+                image = subject.convertToFormat(QImage::Format_ARGB32);
+                cutout = true;
+            }
+        }
+    }
+    // A cut-out is trimmed to what is drawn, so it stands at the bottom of its window.
+    if (cutout) image = image.copy(visibleBounds(image));
     // A cut-out keeps its transparency; a photo is smaller as JPEG.
     const auto file = name(cutout ? "png" : "jpg");
-    if (!image.save(QDir(folder).filePath(file), cutout ? "PNG" : "JPG", cutout ? -1 : 90)) return kept;
-    return {file, qreal(image.width()) / qMax(1, image.height()), false, cutout};
+    if (!image.save(QDir(folder).filePath(file), cutout ? "PNG" : "JPG", cutout ? -1 : 90)) {
+        if (!kept.original.isEmpty()) QFile::remove(QDir(folder).filePath(kept.original));
+        return {};
+    }
+    kept.file = file;
+    kept.aspect = qreal(image.width()) / qMax(1, image.height());
+    kept.imageAspect = kept.aspect;
+    kept.cutout = cutout;
+    return kept;
 }
 
 void DesktopPet::save(const QString &key, const QString &value)

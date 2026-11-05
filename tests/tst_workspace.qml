@@ -974,6 +974,15 @@ Item {
             tryCompare(win, "visibility", Window.Maximized)
             verify(view.zoomFromBar(bar.width - 8, bar.height / 2))
             tryVerify(function() { return win.visibility !== Window.Maximized })
+            // The empty strip along the top of Home does the same, while Home is at its top.
+            workspace.homeVisible = true
+            const zoom = findChild(findChild(workspace, "homeView"), "homeTopZoom")
+            verify(zoom !== null)
+            verify(zoom.enabled)
+            zoom.doubleTapped(null, Qt.LeftButton)
+            tryCompare(win, "visibility", Window.Maximized)
+            zoom.doubleTapped(null, Qt.LeftButton)
+            tryVerify(function() { return win.visibility !== Window.Maximized })
         }
         function test_tabStripMenuSortsClosesDuplicatesAndSwitchesLayout() {
             workspace.documents.restore({})
