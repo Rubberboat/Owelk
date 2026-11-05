@@ -31,6 +31,7 @@ Commits not listed below are undecided.
 | aeb7218 | cee6eec | Add the desktop pet window: Allmeng-E the tuxedo cat draws, moves and reacts to Owelk |
 | 777fc77 | 36d5607 | Add Desktop pet to Settings › Appearance: switch, size, break reminder |
 | 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
+| 1ac9db2, 8c4b564 | a424799 | Pet pictures trimmed to what they draw (upstream's keptPicture) and the background picture through the pages under the ink (upstream's PictureLayer); this fork adds the photo cut-out on macOS and the switch for the pages |
 
 ## Skipped
 
