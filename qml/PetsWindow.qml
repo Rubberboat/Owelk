@@ -211,6 +211,11 @@ Window {
                 title: "Allmeng-E (알맹이)"
                 note: "The cat's tower and the break reminder are in Settings › Appearance › Desktop pet."
             }
+            PetPictureSearch {
+                visible: root.picturePet
+                pet: root.pet
+                moments: root.moments
+            }
             SettingsGroup {
                 objectName: "petsPictures"
                 visible: root.picturePet

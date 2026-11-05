@@ -2,6 +2,7 @@
 #include "AnnotationImageProvider.h"
 #include "DesktopPet.h"
 #include "OfficeConverter.h"
+#include "PictureSearch.h"
 #include "MathImageProvider.h"
 #include "SelectionGeometry.h"
 #include "Theme.h"
@@ -287,6 +288,8 @@ public slots:
         engine->rootContext()->setContextProperty("testInput", this);
         if (!m_office) m_office = new OfficeConverter(m_directory.filePath("data"), this);
         engine->rootContext()->setContextProperty("officeConverter", m_office);
+        if (!m_pictures) m_pictures = new PictureSearch(m_directory.filePath("data"), this);
+        engine->rootContext()->setContextProperty("pictureSearch", m_pictures);
         engine->rootContext()->setContextProperty("researchStore", m_store);
         if (!m_instance) {
             // Finder's file-open events, as the app receives them (no local server needed here).
@@ -556,6 +559,7 @@ private:
     Theme *m_theme = nullptr;
     DesktopPet *m_pet = nullptr;
     OfficeConverter *m_office = nullptr;
+    PictureSearch *m_pictures = nullptr;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(reader_ui, ReaderSetup)

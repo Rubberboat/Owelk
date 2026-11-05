@@ -208,6 +208,33 @@ Item {
             verify(!DesktopPet.pet(id).on)
             compare(DesktopPet.enabled, true)
         }
+        function test_findingPicturesSpreadsThemOverAPetsMoments() {
+            DesktopPet.enabled = true
+            const window = createTemporaryObject(petsComponent, null)
+            window.show()
+            tryCompare(window, "visible", true)
+            function inside(name) { return findChild(window.contentItem, name) }
+            // The cat has no pictures to find; a picture pet does.
+            verify(!inside("petsFind").visible)
+            inside("petsNewName").text = "Finder"
+            inside("petsAdd").clicked()
+            const pet = DesktopPet.pets.find(function(p) { return p.name === "Finder" })
+            made.push(pet.id)
+            tryCompare(inside("petsFind"), "visible", true)
+            verify(inside("petsFindQuery").placeholderText === "Finder")
+            verify(!inside("petsFindKey") || !inside("petsFindKey").visible) // the key is asked for with GIFs only
+            const files = []
+            for (let i = 0; i < 6; ++i) files.push(testInput.pictureFixture("find-" + i + ".png", 90, 120, true))
+            inside("petsFind").place(files, "spread")
+            const made2 = DesktopPet.pet(pet.id)
+            verify(made2.profile.toString().length > 0)
+            compare(made2.faces.usual.frames.length, 2)
+            compare(Object.keys(made2.faces).length, 5) // usual, talk, happy, think, worried: one each after the profile
+            // One place: the third picture as Happy's face.
+            inside("petsFind").place([testInput.pictureFixture("find-h.png", 90, 120, true)], "happy")
+            compare(DesktopPet.pet(pet.id).faces.happy.frames.length, 2)
+            inside("petsFind").place([testInput.pictureFixture("find-p.png", 90, 120, true)], "profile")
+        }
         function test_thePetsWindowTurnsPetsOnAndMakesOne() {
             DesktopPet.enabled = true
             const window = createTemporaryObject(petsComponent, null)

@@ -44,6 +44,11 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-05): 그림 펫용 사진 검색
+
+- Pets 창에서 그림 펫을 고르면 "Find pictures"가 나옵니다. 이름·주제로 검색(Wikimedia Commons 사진은 키 없이, GIF·밈은 본인의 무료 Giphy 키로)해 고른 사진(또는 앞 10장)을 프로필·각 순간의 얼굴로 한 번에 추가합니다. 자르기·누끼는 기존 그림 펫 처리가 합니다. 라이선스·작성자는 사진에 올리면 보이고, 추가한 것만 이 컴퓨터에 보관합니다.
+- 검증: 가짜 서비스 서버로 C++ 테스트 6개(picture_search), tst_petpictures에 분배 테스트. 이 파일의 test_theBackgroundPictureStandsOrFills, test_thePetsWindowTurnsPetsOnAndMakesOne은 변경 전부터 실패. 실제 Commons·Giphy 서버와 화면은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-05): 설정 창 이동
 
 - 설정 창(⌘,)의 왼쪽 목록이나 위쪽 띠를 마우스로 끌면 창이 따라 움직입니다(메인 창 안에 머물고, 다시 열면 가운데). 검증: tst_settings에 끌기 테스트 추가. 같은 파일의 test_chatGptAccountIsAskedForAtStart는 이 변경 전부터 실패.

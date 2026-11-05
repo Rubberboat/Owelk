@@ -3,6 +3,7 @@
 #include "AnnotationImageProvider.h"
 #include "DesktopPet.h"
 #include "OfficeConverter.h"
+#include "PictureSearch.h"
 #include "MathImageProvider.h"
 #include "SelectionGeometry.h"
 #include "Theme.h"
@@ -76,6 +77,11 @@ int main(int argc, char *argv[])
     engine.addImageProvider("math", new MathImageProvider);
     OfficeConverter officeConverter(dataDir);
     engine.rootContext()->setContextProperty("officeConverter", &officeConverter);
+    PictureSearch pictureSearch(dataDir);
+    pictureSearch.setGiphyKey(store.setting("pictures.giphyKey"));
+    QObject::connect(&pictureSearch, &PictureSearch::giphyKeyChanged, &store,
+        [&] { store.setSetting("pictures.giphyKey", pictureSearch.giphyKey()); });
+    engine.rootContext()->setContextProperty("pictureSearch", &pictureSearch);
     engine.rootContext()->setContextProperty("selectionGeometry", &selectionGeometry);
     engine.rootContext()->setContextProperty("researchStore", &store);
     engine.rootContext()->setContextProperty("initialFiles", initialFiles);
