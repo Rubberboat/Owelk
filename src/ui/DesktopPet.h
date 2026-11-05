@@ -1,17 +1,23 @@
 #pragma once
 
 #include <QImage>
+#include <QJsonArray>
 #include <QObject>
 #include <QPoint>
 #include <QRect>
 #include <QRegion>
 #include <QSize>
+#include <QUrl>
+#include <QVariantList>
 
 class QWindow;
 class ResearchStore;
 
-// The desktop pet (QML: DesktopPet): a tuxedo cat drawn in a small window that floats above other apps
-// while Owelk runs. Its switch, size and place are kept with the settings.
+// The desktop pets (QML: DesktopPet): a tuxedo cat drawn in a small window that floats above other apps
+// while Owelk runs, and picture pets made from the reader's own pictures (a face for each moment: waiting,
+// writing an answer, held, poked ...), up to three of them out at once. Their switches, size and places are
+// kept with the settings, their pictures in the data folder (pictures/). Also the background picture
+// behind Home and around PDF pages.
 class DesktopPet : public QObject {
     Q_OBJECT
     // The pet's name: 알맹이, Allmeng-E in English text.
@@ -36,6 +42,28 @@ class DesktopPet : public QObject {
     Q_PROPERTY(QString towerKind READ towerKind WRITE setTowerKind NOTIFY changed)
     // The screen is locked or asleep, or Owelk is hidden (macOS): the pet stops whatever it does.
     Q_PROPERTY(bool dormant READ dormant WRITE setDormant NOTIFY dormantChanged)
+    // The pets, in their order: the cat, then the picture pets made in the Pets window. Each is {id, kind ("cat"
+    // or "picture"), name, on, profile (its picture's url, may be empty), pictured (it has a picture to show),
+    // faces: {mood: {frames: [{url, aspect (width over height), animated}], mode ("random" or "cycle")}}}.
+    Q_PROPERTY(QVariantList pets READ pets NOTIFY petsChanged)
+    // The ids of the pets that are out (on and, for a picture pet, with a picture), in order: the first one says
+    // things in a bubble; the others show them on their faces only.
+    Q_PROPERTY(QStringList petsOut READ petsOut NOTIFY petsChanged)
+    Q_PROPERTY(int maxPetsOn READ maxPetsOn CONSTANT)
+    // The moments a picture pet has faces for (petMoods()).
+    Q_PROPERTY(QStringList moods READ petMoods CONSTANT)
+    // The picture files this build reads, as a file dialog filter ("*.png *.jpg ...").
+    Q_PROPERTY(QString pictureFilter READ pictureFilter CONSTANT)
+    // The background picture behind Home and around PDF pages (empty: none). A cut-out (a picture with a
+    // transparent background) stands at the bottom; a photo covers the area, cropped.
+    Q_PROPERTY(QUrl backdrop READ backdrop NOTIFY backdropChanged)
+    Q_PROPERTY(bool backdropCutout READ backdropCutout NOTIFY backdropChanged)
+    Q_PROPERTY(qreal backdropAspect READ backdropAspect NOTIFY backdropChanged)
+    // How much of it shows (percent, 5-100), where it stands or which part is kept ("left", "center", "right"),
+    // and how tall a cut-out stands (percent of the area's height, 40-100).
+    Q_PROPERTY(int backdropStrength READ backdropStrength WRITE setBackdropStrength NOTIFY backdropChanged)
+    Q_PROPERTY(QString backdropAlign READ backdropAlign WRITE setBackdropAlign NOTIFY backdropChanged)
+    Q_PROPERTY(int backdropScale READ backdropScale WRITE setBackdropScale NOTIFY backdropChanged)
 
 public:
     explicit DesktopPet(ResearchStore *store = nullptr, QObject *parent = nullptr);
@@ -58,6 +86,56 @@ public:
     void setTowerMode(const QString &mode);
     bool dormant() const { return m_dormant; }
     void setDormant(bool dormant);
+    QVariantList pets() const;
+    QStringList petsOut() const;
+    static int maxPetsOn() { return 3; }
+    // usual (the rest of the time), think (an answer is being written), talk (saying something), happy (good
+    // news), worried (something failed), rest (time for a break), sleepy (nothing for a while), held (dragged),
+    // poke (clicked).
+    static QStringList petMoods();
+    static QString pictureFilter();
+    QUrl backdrop() const;
+    bool backdropCutout() const { return m_backdropCutout; }
+    qreal backdropAspect() const { return m_backdropAspect; }
+    int backdropStrength() const { return m_backdropStrength; }
+    void setBackdropStrength(int percent);
+    QString backdropAlign() const { return m_backdropAlign; }
+    void setBackdropAlign(const QString &align);
+    int backdropScale() const { return m_backdropScale; }
+    void setBackdropScale(int percent);
+
+    // One pet as in pets (empty when there is none by that id).
+    Q_INVOKABLE QVariantMap pet(const QString &id) const;
+    // A new picture pet, with no pictures yet; out as soon as it has one, if fewer than three are out. Its id.
+    Q_INVOKABLE QString addPet(const QString &name);
+    // A picture pet goes, with its pictures (the cat cannot be removed, only turned off).
+    Q_INVOKABLE bool removePet(const QString &id);
+    Q_INVOKABLE bool renamePet(const QString &id, const QString &name);
+    // On or off; false when three are on already.
+    Q_INVOKABLE bool setPetOn(const QString &id, bool on);
+    // Faces for one of a picture pet's moments, kept like its other pictures (up to six each): the number added.
+    Q_INVOKABLE int addPetFaces(const QString &id, const QString &mood, const QVariantList &files);
+    Q_INVOKABLE void removePetFace(const QString &id, const QString &mood, int index);
+    // "random" (another one each time the moment comes) or "cycle" (one after another while it lasts).
+    Q_INVOKABLE void setPetFaceMode(const QString &id, const QString &mood, const QString &mode);
+    // The picture that stands for a picture pet (in the Pets window, and as the background when chosen).
+    Q_INVOKABLE bool setPetProfile(const QString &id, const QUrl &file);
+    // Where a picture pet's window goes: where it was left while that is still on a screen, else along the bottom
+    // of the main screen, the index-th from the right.
+    Q_INVOKABLE QPoint placeFor(const QString &id, int width, int height, int index) const;
+    Q_INVOKABLE void rememberFor(const QString &id, int x, int y);
+    // The background picture: a copy of the file is kept. False if it is not a picture this build reads.
+    Q_INVOKABLE bool setBackdropFile(const QUrl &file);
+    Q_INVOKABLE void clearBackdrop();
+    // Pictures as kept in the data folder: a copy no larger than needed (an animated GIF or WebP as it is, to
+    // keep moving), with its aspect and whether it has a transparent background. Empty file when unreadable.
+    struct Kept {
+        QString file;
+        qreal aspect = 1;
+        bool animated = false;
+        bool cutout = false;
+    };
+    static Kept keepPicture(const QString &source, const QString &folder, const QString &stem, int longest);
 
     // Where a pet window of this size goes: where it was left while that is still on a screen, else the
     // bottom right of the main screen.
@@ -96,9 +174,23 @@ public:
 signals:
     void changed();
     void dormantChanged();
+    void petsChanged();
+    void backdropChanged();
 
 private:
     void save(const QString &key, const QString &value);
+    QString pictureFolder() const;
+    // The pets as kept (settings pet.pets): [{id, kind, name, on, profile, faces: {mood: [{file, aspect, animated}]},
+    // modes: {mood: mode}}], file names in pictureFolder().
+    QJsonArray m_pets;
+    int petIndex(const QString &id) const;
+    void savePets();
+    QString m_backdrop;
+    bool m_backdropCutout = false;
+    qreal m_backdropAspect = 1;
+    int m_backdropStrength = 25;
+    QString m_backdropAlign = "right";
+    int m_backdropScale = 70;
     ResearchStore *m_store = nullptr;
     bool m_enabled = false;
     bool m_dormant = false;

@@ -8,6 +8,7 @@
 #include "WebAccounts.h"
 #include "AppInstance.h"
 #include <QFileOpenEvent>
+#include <QPainter>
 #include "PdfFixture.h"
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -78,6 +79,29 @@ public:
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text.toUtf8()) >= 0;
     }
     Q_INVOKABLE bool fileExists(const QUrl &url) const { return QFile::exists(url.toLocalFile()); }
+    // A picture for the pets on disk: a PNG, cut out (a figure on a transparent ground) or not (a coloured photo
+    // of the size given), or, for a name ending in .gif, a two-frame animation.
+    Q_INVOKABLE QUrl pictureFixture(const QString &name, int width, int height, bool cutout) const
+    {
+        const auto path = m_directory.filePath(name);
+        if (name.endsWith(".gif")) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly))
+                file.write(QByteArray::fromBase64(
+                    "R0lGODlhDAAQAIEAAMgeHgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQJCgAAACwAAAAADAAQAAAIHgADCBxIUCCAgwgT"
+                    "KlzIsKHDhxAjSpxIsaLFiw4DAgAh+QQJCgAAACwAAAAADAAQAIEeHsgAAAAAAAAAAAAIHgADCBxIUCCAgwgTKlzIsKHDhxAjSpxI"
+                    "saLFiw4DAgA7"));
+            return QUrl::fromLocalFile(path);
+        }
+        QImage image(width, height, QImage::Format_ARGB32);
+        image.fill(cutout ? QColor(Qt::transparent) : QColor("#3b6"));
+        if (cutout) {
+            QPainter painter(&image);
+            painter.fillRect(width / 4, height / 8, width / 2, height * 3 / 4, QColor("#c33"));
+        }
+        image.save(path);
+        return QUrl::fromLocalFile(path);
+    }
     // What Finder sends when a PDF is opened with Owelk.
     Q_INVOKABLE void finderOpen(const QUrl &url)
     {

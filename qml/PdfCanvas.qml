@@ -693,6 +693,8 @@ Item {
         function onModelReset() { updateCount() }
     }
 
+    // The background picture around the pages (Settings › Appearance › Background picture).
+    PictureLayer { objectName: "pdfBackdrop"; anchors.fill: parent }
     ListView {
         id: pages
         objectName: "pageList"

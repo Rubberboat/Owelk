@@ -155,6 +155,8 @@ Rectangle {
         IconButton { id: add; visible: false; icon.name: "add"; onClicked: boxHeading.added() }
         IconButton { id: gear; objectName: boxHeading.objectName + "Settings"; visible: false; icon.name: "settings"; onClicked: boxHeading.configureRequested() }
     }
+    // The background picture behind Home (its boxes stay as they are).
+    PictureLayer { objectName: "homeBackdrop"; anchors.fill: parent }
     Flickable {
         anchors.fill: parent
         clip: true

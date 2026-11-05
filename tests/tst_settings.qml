@@ -78,8 +78,24 @@ Item {
             visualChild(settings.contentItem, "petBreakBox").activated(0)
             compare(DesktopPet.breakMinutes, 0)
             compare(researchStore.setting("pet.breakMinutes"), "0")
+            // The pets out, and the Pets window for choosing them.
+            const pets = visualChild(settings.contentItem, "petsButton")
+            verify(pets.visible)
+            compare(pets.parent.parent.parent.detail, "\uC54C\uB9F9\uC774")
             DesktopPet.breakMinutes = 50; DesktopPet.size = "medium"
             DesktopPet.enabled = false
+            // The background picture: chosen, then how much shows and where; Remove takes it away.
+            const remove = visualChild(settings.contentItem, "backdropRemove"), strength = visualChild(settings.contentItem, "backdropStrength")
+            verify(!remove.visible && !strength.visible)
+            verify(DesktopPet.setBackdropFile(testInput.pictureFixture("settings-bg.png", 120, 240, true)))
+            verify(remove.visible && strength.visible)
+            verify(visualChild(settings.contentItem, "backdropScale").visible, "a cut-out's height")
+            visualChild(settings.contentItem, "backdropAlign").activated(1)
+            compare(DesktopPet.backdropAlign, "center")
+            DesktopPet.backdropAlign = "right"
+            remove.clicked()
+            compare(DesktopPet.backdrop.toString(), "")
+            verify(!remove.visible)
         }
         function test_searchEnginesOfOnesOwn() {
             settings.openPage("web"); tryCompare(settings, "opened", true)

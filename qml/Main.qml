@@ -506,26 +506,61 @@ ApplicationWindow {
         if (!restoreFailed && researchStore.startupMessage.length) notify(researchStore.startupMessage)
         else if (!restoreFailed && researchStore.recoveredFromCrash) notify("Owelk closed unexpectedly last time. Your tabs are back; unsaved notes are offered when you reopen them.")
     }
-    // The desktop pet (Settings › Appearance › Desktop pet), only while it is on.
+    // The desktop pets (Settings › Appearance › Desktop pet, and the Pets window): the cat and up to two more
+    // picture pets, only while they are on. The first one out says things in a bubble.
+    readonly property bool petsShown: DesktopPet.enabled && DesktopPet.supported
+    function petDropped(urls) {
+        window.comeForward()
+        if (window.restoreFailed) return
+        urls.forEach(function(url) { window.openDocument(url) })
+        window.homeVisible = false
+    }
     Loader {
         objectName: "petLoader"
-        active: DesktopPet.enabled && DesktopPet.supported
+        active: window.petsShown && DesktopPet.petsOut.indexOf("cat") >= 0
         sourceComponent: PetWindow {
+            ai: researchStore.ai
+            forYou: researchStore.forYou
+            speaks: DesktopPet.petsOut[0] === "cat"
+            reading: Qt.application.state === Qt.ApplicationActive && !window.homeVisible
+            onOpenRequested: window.comeForward()
+            onThreadRequested: function(threadId) { window.comeForward(); window.openAiThread(threadId) }
+            onForYouRequested: { window.comeForward(); window.showHome() }
+            onPdfsDropped: function(urls) { window.petDropped(urls) }
+            onPetsRequested: window.showPets()
+            // Data for the AI, not interface text: the label is kept with the conversation like "Ask".
+            onExplainRequested: function(text) { window.comeForward(); window.askAi({action: "explain", selection: text, label: "Explain"}) }
+        }
+    }
+    // The picture pets out, by id (the same list keeps their windows as they are).
+    readonly property string picturePets: petsShown ? DesktopPet.petsOut.filter(function(id) { return id !== "cat" }).join(",") : ""
+    Instantiator {
+        objectName: "picturePets"
+        model: window.picturePets.length ? window.picturePets.split(",") : []
+        delegate: PetPictureWindow {
+            required property string modelData
+            petId: modelData
+            index: DesktopPet.petsOut.indexOf(modelData)
+            speaks: DesktopPet.petsOut[0] === modelData
             ai: researchStore.ai
             forYou: researchStore.forYou
             reading: Qt.application.state === Qt.ApplicationActive && !window.homeVisible
             onOpenRequested: window.comeForward()
             onThreadRequested: function(threadId) { window.comeForward(); window.openAiThread(threadId) }
             onForYouRequested: { window.comeForward(); window.showHome() }
-            onPdfsDropped: function(urls) {
-                window.comeForward()
-                if (window.restoreFailed) return
-                urls.forEach(function(url) { window.openDocument(url) })
-                window.homeVisible = false
-            }
-            // Data for the AI, not interface text: the label is kept with the conversation like "Ask".
+            onPdfsDropped: function(urls) { window.petDropped(urls) }
+            onPetsRequested: window.showPets()
             onExplainRequested: function(text) { window.comeForward(); window.askAi({action: "explain", selection: text, label: "Explain"}) }
         }
+    }
+    // The Pets window, made the first time it is asked for.
+    Loader { id: petsLoader; objectName: "petsLoader"; active: false; sourceComponent: PetsWindow {} }
+    function showPets() {
+        petsLoader.active = true
+        const pets = petsLoader.item
+        if (pets.visibility === Window.Minimized) pets.showNormal()
+        else pets.show()
+        pets.raise(); pets.requestActivate()
     }
     // PDFs opened from Finder or handed over by another launch while this window is open.
     Connections {

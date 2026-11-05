@@ -98,10 +98,13 @@ Item {
             compare(findChild(menu, "bringTowerHere").text, "Move the tower here")
             verify(Qt.colorEqual(row.contentItem.color, Theme.text), "menu text " + row.contentItem.color + ", theme text " + Theme.text)
             menu.close()
+            // Hide Allmeng-E puts only the cat away (the other pets stay out).
             DesktopPet.enabled = true
             findChild(pet, "hidePet").triggered()
-            compare(DesktopPet.enabled, false)
-            compare(researchStore.setting("pet.enabled"), "0")
+            verify(!DesktopPet.pet("cat").on)
+            verify(DesktopPet.petsOut.indexOf("cat") < 0)
+            compare(DesktopPet.enabled, true)
+            verify(DesktopPet.setPetOn("cat", true))
         }
         function test_aBreakAfterAStretchOfReading() {
             DesktopPet.breakMinutes = 25

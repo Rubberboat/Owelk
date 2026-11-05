@@ -21,6 +21,10 @@ Window {
     signal forYouRequested()
     signal pdfsDropped(var urls)
     signal explainRequested(string text)
+    // The Pets window (which pets are out, picture pets and their faces).
+    signal petsRequested()
+    // The first pet out says things in a bubble; another pet only shows them (the cat: what it does).
+    property bool speaks: true
     // Something dropped on the pet: PDFs to open, else text to explain. False if it was neither.
     function received(urls, text) {
         const pdfs = (urls || []).filter(function(url) { return /^file:.*\.pdf$/i.test(String(url)) })
@@ -48,6 +52,10 @@ Window {
     function say(next) {
         if (brain.running || DesktopPet.dormant) return
         if (ownerActive && !next.reminder) return
+        if (!speaks) {
+            if (!(next.kind === "aiWriting" && brain.pose === "knead")) brain.react(next.kind)
+            return
+        }
         message = next
         // (Already kneading for the answer: no need to start over.)
         if (!(next.kind === "aiWriting" && brain.pose === "knead")) brain.react(next.kind)
@@ -135,7 +143,7 @@ Window {
     Timer {
         objectName: "readingClock"
         interval: pet.minuteLength; repeat: true
-        running: pet.reading && DesktopPet.breakMinutes > 0
+        running: pet.reading && pet.speaks && DesktopPet.breakMinutes > 0
         onTriggered: {
             pet.readMinutes = pet.readMinutes + 1
             if (pet.readMinutes < DesktopPet.breakMinutes) return
@@ -559,14 +567,17 @@ Window {
         // Its own window: the pet's is too small to hold it. That window takes the system's colors (white
         // text in dark mode), not the pet window's, so the menu has the app's here.
         popupType: Popup.Window
+        // Its window, like the pet's, does not bring Owelk forward when a choice is clicked (Open Owelk does).
+        onOpened: DesktopPet.floatEverywhere(contentItem.Window.window)
         palette.windowText: Theme.text
         palette.text: Theme.text
         palette.buttonText: Theme.text
         palette.highlight: Theme.accent
         palette.highlightedText: Theme.onAccent
         MenuItem { text: "Open Owelk"; onTriggered: pet.openRequested() }
+        MenuItem { objectName: "petsOption"; text: "Pets…"; onTriggered: pet.petsRequested() }
         MenuItem { objectName: "bringTowerHere"; text: "Move the tower here"; enabled: !brain.onTower; onTriggered: pet.bringTower() }
-        MenuItem { objectName: "hidePet"; text: "Hide " + DesktopPet.englishName; onTriggered: DesktopPet.enabled = false }
+        MenuItem { objectName: "hidePet"; text: "Hide " + DesktopPet.englishName; onTriggered: DesktopPet.setPetOn("cat", false) }
     }
 
     // The bubble: its own small window above the cat (below it near the top of the screen), so the pet's

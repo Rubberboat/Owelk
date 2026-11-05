@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import QtQuick.Pdf
+import Owelk.Ui
 import "../qml" as App
 import "../qml/WorkspaceTree.js" as Tree
 
@@ -500,6 +501,33 @@ Item {
             tryCompare(view, "view", "foryou")
             waitForPolish(view); wait(50)
             gearOpensForYou(visualChild(view, "libraryForYouSettings"))
+        }
+        // Picture pets come out beside the cat (up to three); the first one out says things in a bubble.
+        function test_picturePetsComeOutBesideTheCat() {
+            const pets = findChild(workspace, "picturePets")
+            compare(pets.count, 0)
+            DesktopPet.enabled = true
+            const id = DesktopPet.addPet("Workout")
+            DesktopPet.addPetFaces(id, "usual", [testInput.pictureFixture("lib-usual.png", 80, 120, true)])
+            tryCompare(pets, "count", 1)
+            verify(findChild(workspace, "petLoader").active)
+            const picture = pets.objectAt(0)
+            compare(picture.petId, id)
+            verify(!picture.speaks, "the cat speaks first")
+            DesktopPet.setPetOn("cat", false)
+            tryVerify(function() { return !findChild(workspace, "petLoader").active })
+            compare(pets.count, 1)
+            verify(pets.objectAt(0).speaks)
+            // Its menu's Pets… opens the Pets window.
+            pets.objectAt(0).petsRequested()
+            const window = findChild(workspace, "petsLoader").item
+            verify(window !== null)
+            tryCompare(window, "visible", true)
+            window.close()
+            DesktopPet.removePet(id)
+            tryCompare(pets, "count", 0)
+            DesktopPet.setPetOn("cat", true)
+            DesktopPet.enabled = false
         }
         function test_dragPaperOntoCollection() {
             const one = testInput.copyFixture("drag one.pdf")

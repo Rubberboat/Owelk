@@ -232,8 +232,14 @@ ColumnLayout {
         note: "Allmeng-E (\uC54C\uB9F9\uC774) keeps still while nothing happens, and stops when the screen is locked or Owelk is hidden."
         SettingsRow {
             label: "Desktop pet"
-            detail: "A tuxedo cat floats above other apps while Owelk is open. Double-click it to come back here."
+            detail: "A tuxedo cat (or picture pets of your own) floats above other apps while Owelk is open. Double-click one to come back here."
             Switch { objectName: "petSwitch"; checked: DesktopPet.enabled; onToggled: DesktopPet.enabled = checked }
+        }
+        SettingsRow {
+            visible: DesktopPet.enabled
+            label: "Pets"
+            detail: DesktopPet.pets.filter(function(p) { return p.on }).map(function(p) { return p.name }).join(", ") || "None out"
+            Button { objectName: "petsButton"; text: "Pets…"; onClicked: if (typeof window !== "undefined" && window.showPets) window.showPets() }
         }
         SettingsRow {
             visible: DesktopPet.enabled
@@ -286,6 +292,71 @@ ColumnLayout {
                 onActivated: function(index) { DesktopPet.breakMinutes = values[index] }
             }
         }
+    }
+    // The background picture behind Home and around PDF pages (a pet's profile picture can be it too).
+    SettingsGroup {
+        objectName: "backdropGroup"
+        title: "Background picture"
+        note: "Shown behind Home and around PDF pages; the pages, lists and boxes stay as they are. A picture with a transparent background stands at the bottom; a photo fills the space."
+        SettingsRow {
+            label: "Picture"
+            Rectangle {
+                visible: DesktopPet.backdrop.toString().length > 0
+                width: 56; height: 40; radius: Theme.radiusSmall
+                color: "transparent"; border.color: Theme.separator
+                Image {
+                    anchors.fill: parent; anchors.margins: 2
+                    source: DesktopPet.backdrop
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize: Qt.size(112, 80)
+                    asynchronous: true
+                }
+            }
+            Button { objectName: "backdropChoose"; text: "Choose…"; onClicked: backdropDialog.open() }
+            Button { objectName: "backdropRemove"; visible: DesktopPet.backdrop.toString().length > 0; text: "Remove"; onClicked: DesktopPet.clearBackdrop() }
+        }
+        SettingsRow {
+            visible: DesktopPet.backdrop.toString().length > 0
+            label: "Strength"
+            Slider {
+                objectName: "backdropStrength"
+                Layout.preferredWidth: 180
+                from: 5; to: 100; stepSize: 5
+                value: DesktopPet.backdropStrength
+                onMoved: DesktopPet.backdropStrength = value
+            }
+        }
+        SettingsRow {
+            visible: DesktopPet.backdrop.toString().length > 0
+            label: DesktopPet.backdropCutout ? "Where it stands" : "Part kept"
+            ComboBox {
+                objectName: "backdropAlign"
+                Layout.preferredWidth: 140
+                readonly property var values: ["left", "center", "right"]
+                model: ["Left", "Middle", "Right"]
+                currentIndex: Math.max(0, values.indexOf(DesktopPet.backdropAlign))
+                onActivated: function(index) { DesktopPet.backdropAlign = values[index] }
+            }
+        }
+        SettingsRow {
+            visible: DesktopPet.backdrop.toString().length > 0 && DesktopPet.backdropCutout
+            label: "Height"
+            detail: "Of the space behind it"
+            Slider {
+                objectName: "backdropScale"
+                Layout.preferredWidth: 180
+                from: 40; to: 100; stepSize: 5
+                value: DesktopPet.backdropScale
+                onMoved: DesktopPet.backdropScale = value
+            }
+        }
+    }
+    Native.FileDialog {
+        id: backdropDialog
+        title: "Choose a background picture"
+        fileMode: Native.FileDialog.OpenFile
+        nameFilters: ["Pictures (" + DesktopPet.pictureFilter + ")"]
+        onAccepted: if (!DesktopPet.setBackdropFile(selectedFile)) researchStore.notify("This could not be read as a picture.")
     }
     SettingsGroup {
         title: "Text"
