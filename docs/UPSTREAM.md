@@ -1,0 +1,43 @@
+# Upstream (x-or-b/Owelk)
+
+This fork (Rubberboat/Owelk) branched from x-or-b/Owelk at db014ff. Nothing comes from upstream unless it is chosen here.
+Commits not listed below are undecided.
+
+## Ported
+
+| Upstream | Here | What |
+|---|---|---|
+| d0a697f | f699d94 | feat: rename kept PDFs after their papers by hand |
+| 7f7b7a2 | 0fcbbd4 | feat: pictures dropped on a PDF page become image annotations there |
+| 0b14dfc, 9071ec3 | aa44ad0 | feat: the PDF toolbar puts the page in the middle; faint lines between tabs |
+| 7ddbc9d | e1231a6 | fix: a click anywhere else takes the cursor out of Home's search and the AI box |
+| 9beeae6 | 878027f | feat: long work shows its progress in the status bar |
+| d0a697f | 165468f | feat: web search engines of one's own |
+| ffd0688 | 92b7723 | feat: shortcuts in sections, and more of them to set |
+| 43b3382 | 372bbbd | feat: back and forward go through places, as in a browser |
+| ab40617 | 75aee3d | feat: attach several papers, a collection or the whole library in an AI chat |
+| 73f78f3 | e680d50 | feat: closed vertical tabs show each paper's first letter on a small tile |
+| 257cfce, 7b30803 | e621d66 | feat: Library select mode beside Add; Delete and Backspace remove the chosen papers; papers drag onto collections |
+| 6be8699, d8acd5a | e6a52ba | feat: paper names from chosen parts (title, first author, year, arXiv ID) for files and for how papers show |
+| 9c7cd52 | acb07cb | fix: Rename Now says when every PDF already has its name; numbered twins stay as they are |
+| e2835c6, 97e6dc3 | 194854e | feat: search engines can be hidden from Home's engine button, sites fill in their search address, Default is a small pill |
+| abbbd6d | e73643d | fix: settings content scrolls inside the dialog's outline, not over it |
+| 959f08e | a5c53df | test: the several-papers test compares iterators of one backlink list |
+| 606b23d, bf17e39, 9bcecec, 9633aa2, d7dc283, b14cb7f, 858c469, 88093f1, 93a6711, c04da7c, 52ee1e5, e43a368 | 7048e9f | feat: For You: new papers for followed topics (arXiv) and collections (Semantic Scholar), explained by the AI |
+| 5954e6d, 30196f4, d0b60a9, 72e759e, d25f9a0, 7acc169 | 5039248 | feat: For You previews a paper's PDF, tells free PDFs from page-only papers, and gets PDFs through the browser |
+| 1b6fdf2 | 69e795a | feat: in the Library panel a collection unfolds to its papers (all of them); a paper there opens on click |
+| b9f836e, d10a392 | 1bdf17c | fix: the text index forgets papers deleted on another computer; a missing PDF can leave the Library from its list; Locate opens the relink dialog again |
+| 8c4b564 | fd6f0a7 | Add the desktop pet service: setting, place, click-through, dormancy |
+| aeb7218 | cee6eec | Add the desktop pet window: Allmeng-E the tuxedo cat draws, moves and reacts to Owelk |
+| 777fc77 | 36d5607 | Add Desktop pet to Settings › Appearance: switch, size, break reminder |
+| 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
+
+## Skipped
+
+| Upstream | Why |
+|---|---|
+| cfd387c, 23f15a4 | Settings categories and search: For You has a page of its own here (noted with 7048e9f). |
+| bb8b2a8 | Mouse Back/Forward: left out with the For You port (noted with 7048e9f). |
+| 959f08e (CI part) | Only its test change was taken (a5c53df). |
+| 8c4b564, aeb7218, 777fc77 (focus mode, app icon) | Only the desktop pet's window, service and settings were taken; this fork has its own reading focus. |
+| Picture theme colours (Theme.cpp's picture palette, ImagePalette) | 2026-11-05: the picture shows behind Home and the pages only; the interface keeps its theme's colours. |
