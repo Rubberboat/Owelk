@@ -251,10 +251,11 @@ TestCase {
     }
     function test_aChatInFrontNeedsLessWidthThanAPaper() {
         const paper = Tree.group([Tree.tab("file:///a.pdf")]), chat = Tree.group([Tree.aiTab("thread-1", "Chat")])
-        compare(Tree.minimum(paper).width, 440)
+        compare(Tree.minimum(paper).width, 360)
+        compare(Tree.minimum(Tree.group([Tree.homeTab()])).width, 440)
         compare(Tree.minimum(chat).width, 320)
-        // Side by side: the paper can take all but the chat's 320.
-        compare(Tree.minimum({kind: "split", axis: "horizontal", first: paper, second: chat}).width, 440 + 320 + Tree.splitGap)
+        // Side by side: each can take all but the other's least.
+        compare(Tree.minimum({kind: "split", axis: "horizontal", first: paper, second: chat}).width, 360 + 320 + Tree.splitGap)
     }
     function test_splitGeometryAndRoundTrip() {
         let tree = Tree.group([Tree.tab("file:///a.pdf")])
@@ -262,7 +263,7 @@ TestCase {
         const size = Tree.minimum(tree), groups = [], handles = []
         Tree.geometry(tree, 0, 0, size.width, size.height, groups, handles)
         compare(groups.length, 9); compare(handles.length, 8)
-        for (let i = 0; i < groups.length; ++i) { verify(groups[i].width >= 440); verify(groups[i].height >= 280) }
+        for (let i = 0; i < groups.length; ++i) { verify(groups[i].width >= 360); verify(groups[i].height >= 280) }
         const restored = Tree.restore({version: 2, tree: tree, activeGroup: groups[5].node.id})
         compare(JSON.stringify(restored.tree), JSON.stringify(tree))
         compare(restored.activeGroup, groups[5].node.id)

@@ -1245,6 +1245,26 @@ Item {
             verify(mark.rectangles[0].width > .2 && mark.rectangles[0].width < .6, mark.rectangles[0].width)
             verify(mark.rectangles[0].height > .05, mark.rectangles[0].height)
         }
+        // Beside a chat a paper's pane may be as narrow as 360 (WorkspaceTree.minimum): zoom, page and tools
+        // still stand apart in the toolbar.
+        function test_theToolbarFitsTheNarrowestPane() {
+            canvas.openFile(fixtureSource, {page: 0, y: 0, x: 0, zoom: 1})
+            tryCompare(canvas, "ready", true)
+            const bar = findChild(reader, "readerToolbar")
+            reader.anchors.fill = undefined
+            reader.width = 360; reader.height = 720
+            waitForPolish(bar); wait(100)
+            const parts = []
+            for (let i = 0; i < bar.children.length; ++i) {
+                const k = bar.children[i]
+                if (k.visible && k.height > 1) parts.push(k)
+            }
+            parts.sort(function(a, b) { return a.x - b.x })
+            verify(parts.length >= 3)
+            for (let i = 1; i < parts.length; ++i) verify(parts[i].x >= parts[i - 1].x + parts[i - 1].width, "part " + i + " overlaps")
+            verify(parts[parts.length - 1].x + parts[parts.length - 1].width <= bar.width)
+            reader.anchors.fill = reader.parent
+        }
         function test_aCopyWithAnnotationsGoesNextToTheFileAndNeverOverIt() {
             reader.source = fixtureSource
             const path = researchStore.localPath(fixtureSource)
