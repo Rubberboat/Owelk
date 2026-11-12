@@ -95,6 +95,15 @@ ColumnLayout {
             }
         }
         SettingsRow {
+            label: "Panel follows the tab"
+            detail: "The AI panel is open, with its chat, in the tabs where you left it open, and closed in the tabs where you closed it"
+            Switch {
+                objectName: "aiPanelPerTab"
+                checked: researchStore.setting("ai.panelPerTab", "1") === "1"
+                onToggled: researchStore.setSetting("ai.panelPerTab", checked ? "1" : "0")
+            }
+        }
+        SettingsRow {
             label: "Show thinking"
             detail: "A short summary of the model's reasoning, folded above each answer"
             Switch {

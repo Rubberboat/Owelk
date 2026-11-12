@@ -13,6 +13,7 @@ Item {
     Component { id: panelComponent; App.AiPanel { width: 420; height: 620 } }
     Component { id: controllerComponent; App.AiController { } }
     Component { id: spyComponent; SignalSpy { } }
+    App.AiPanelMemory { id: memory }
     TestCase {
         name: "AiTab"
         when: windowShown
@@ -70,6 +71,28 @@ Item {
             Theme.answerColumn = true
             tab.width = 400
             tryVerify(function() { return view.column === view.width })
+        }
+        function test_thePanelIsRememberedForEachTab() {
+            // First tab: nothing kept yet, the panel stays as it is.
+            compare(memory.move("a", false, ""), null)
+            // Opened on a chat in a, then on to b (new: as it is), where it is closed.
+            compare(memory.move("b", true, "chat-1"), null)
+            // Back in a: open again with its chat; b was left closed.
+            let kept = memory.move("a", false, "")
+            compare(kept.shown, true); compare(kept.thread, "chat-1")
+            kept = memory.move("b", true, "chat-1")
+            compare(kept.shown, false)
+            // The same tab told again changes nothing; no tab in front (Home) keeps what was.
+            compare(memory.move("b", true, "x"), null)
+            compare(memory.move("", false, ""), null)
+            compare(memory.move("a", false, "").shown, true)
+            // A chat moved into a tab closes the panel for the tab it left.
+            memory.keep("a", false, "")
+            memory.move("c", false, "")
+            compare(memory.move("a", true, "").shown, false)
+            // Tabs that are gone are forgotten.
+            memory.prune(["a"])
+            compare(Object.keys(memory.byTab), ["a"])
         }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")

@@ -146,7 +146,31 @@ ApplicationWindow {
     }
     function openAiThread(id) { if (aiController.openThread(id)) showAi() }
     // The panel's conversation in a tab of its own: the tab shows it from then on, so the panel closes.
-    function openAiInTab(id) { if (!restoreFailed && documents.openAiThread(id, true)) { homeVisible = false; setPanelShown("ai", false) } }
+    function openAiInTab(id) {
+        if (restoreFailed) return
+        // Closed first, so the tab left is kept with its panel closed (the chat is in its own tab now).
+        setPanelShown("ai", false)
+        if (documents.openAiThread(id, true)) homeVisible = false
+    }
+    // The AI panel follows the tab in front (Settings › AI): open with its chat where it was open, closed where
+    // it was closed; a tab seen for the first time keeps it as it is.
+    readonly property string frontTab: {
+        const revision = documents.revision
+        const g = Tree.find(documents.tree, documents.activeGroup)
+        return g && g.kind === "group" ? g.activeTab || "" : ""
+    }
+    AiPanelMemory { id: aiPanelMemory; objectName: "aiPanelMemory" }
+    onFrontTabChanged: {
+        const kept = aiPanelMemory.move(frontTab, aiVisible, aiController.conversationOpen ? aiController.threadId : "")
+        const open = []
+        Tree.leaves(documents.tree).forEach(function(g) { g.tabs.forEach(function(t) { open.push(t.id) }) })
+        aiPanelMemory.prune(open)
+        if (!kept || restoreFailed || researchStore.setting("ai.panelPerTab", "1") !== "1") return
+        if (!kept.shown) { setPanelShown("ai", false); return }
+        // An answer being written is not left: the panel opens on the chat it has.
+        if (kept.thread.length && kept.thread !== aiController.threadId && !aiController.streaming) aiController.openThread(kept.thread)
+        if (!focusedReading) { setPanelShown("ai", true); closeOthers("ai") }
+    }
     // A For You paper's page (no PDF to fetch, or one that did not come), in a web tab of its own.
     // A page from Settings (signing in to Google): Settings closes and it opens in a web tab of its own.
     function openWebPage(address) {
