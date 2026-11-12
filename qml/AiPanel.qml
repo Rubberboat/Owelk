@@ -262,6 +262,10 @@ Item {
     }
     signal linkActivated(string link)
     signal settingsRequested()
+    // This panel is the one in a window of its own (AiThreadWindow): no button to open another window.
+    property bool inWindow: false
+    // The chat in a window of its own (Main.qml opens it; the chat can stay here as well).
+    signal openInWindowRequested(string threadId)
     // Conversations moved to the Trash are in the Library's Trash, with papers and notes.
     signal trashRequested()
     function focusQuestion() { question.forceActiveFocus() }
@@ -668,6 +672,12 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onTapped: function(point) { root.openHeaderMenu(headerTitle, point.position.x, point.position.y) }
                 }
+            }
+            IconButton {
+                objectName: "aiOpenInWindow"
+                visible: !root.inWindow && !root.showingThreads && !!root.c && root.c.threadId.length > 0
+                icon.name: "external"; description: "Open in New Window"
+                onClicked: root.openInWindowRequested(root.c.threadId)
             }
             IconButton {
                 objectName: "aiTrashButton"
@@ -1460,6 +1470,13 @@ Item {
             onTriggered: root.goToPaper(threadMenu.paper, threadMenu.place)
         }
         MenuSeparator { visible: threadMenu.place.length > 0; height: visible ? implicitHeight : 0 }
+        MenuItem {
+            objectName: "aiChatWindow"
+            visible: threadMenu.ids.length === 1 && !root.inWindow
+            height: visible ? implicitHeight : 0
+            text: "Open in New Window"
+            onTriggered: root.openInWindowRequested(threadMenu.row.id)
+        }
         MenuItem {
             visible: threadMenu.ids.length === 1
             height: visible ? implicitHeight : 0

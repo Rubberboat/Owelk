@@ -37,6 +37,9 @@ Commits not listed below are undecided.
 
 | Upstream | Why |
 |---|---|
+| 5828fca | Open in New Tab needs upstream's AI tabs (a7ffbd0, edc2e91's shared AiRuns), not ported; this fork opens a chat in a window instead (AiThreadWindow). |
+| c34a2fa | Send now builds on upstream's queued questions (74f317d), not ported. |
+| 93b0a3f | Fits the composer bar with upstream's web-search button (61d4d52), not ported. |
 | cfd387c, 23f15a4 | Settings categories and search: For You has a page of its own here (noted with 7048e9f). |
 | bb8b2a8 | Mouse Back/Forward: left out with the For You port (noted with 7048e9f). |
 | 959f08e (CI part) | Only its test change was taken (a5c53df). |
