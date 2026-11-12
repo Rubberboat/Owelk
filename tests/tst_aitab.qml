@@ -4,17 +4,17 @@ import QtTest
 import Owelk.Ui
 import "../qml" as App
 
-// An AI chat in a window of its own: it opens on the chat asked for, shows its messages, and offers the chat's
-// Threads and menu as the panel does (without a button for another window).
+// An AI chat in a tab (AiTab): it opens on the chat asked for and is bound to it; the panel offers to open a chat
+// in a tab, from its header and from a chat's menu.
 Item {
     id: scene
     width: 700; height: 700
-    Component { id: windowComponent; App.AiThreadWindow { } }
+    Component { id: tabComponent; App.AiTab { } }
     Component { id: panelComponent; App.AiPanel { width: 420; height: 620 } }
     Component { id: controllerComponent; App.AiController { } }
     Component { id: spyComponent; SignalSpy { } }
     TestCase {
-        name: "AiThreadWindow"
+        name: "AiTab"
         when: windowShown
         property var made: []
         function cleanup() { researchStore.purgeAiThreads(made); made = [] }
@@ -33,36 +33,31 @@ Item {
             made.push(id)
             return id
         }
-        function test_aChatOpensInItsOwnWindowAndKeepsItsTitle() {
+        function test_aChatTabShowsItsConversationWithoutThreadsOrNewChat() {
             const id = newChat("Sky chat")
-            const w = createTemporaryObject(windowComponent, null, {threadId: id})
-            verify(w !== null)
-            tryCompare(w.controller, "threadId", id)
-            compare(w.controller.messages.length, 2)
-            verify(w.title.indexOf("Sky chat") === 0)
-            const panel = findChild(w.contentItem, "aiWindowPanel")
-            verify(panel !== null)
-            compare(panel.inWindow, true)
-            // A window does not offer another window; the Threads are one click back.
-            verify(!visualChild(panel, "aiOpenInWindow").visible)
-            const back = visualChild(panel, "aiThreadsButton")
-            verify(back.visible)
-            back.clicked()
-            tryCompare(panel, "showingThreads", true)
-            // Closing says so (Main forgets the window).
-            const closed = createTemporaryObject(spyComponent, null)
-            closed.target = w; closed.signalName = "closed"
-            w.close()
-            compare(closed.count, 1)
+            const tab = createTemporaryObject(tabComponent, scene, {threadId: id, width: 500, height: 600})
+            verify(tab !== null)
+            tryCompare(tab.controller, "threadId", id)
+            compare(tab.controller.messages.length, 2)
+            const panel = findChild(tab, "aiTabPanel")
+            compare(panel.inTab, true)
+            compare(panel.showingThreads, false)
+            // Bound to its conversation: no Threads, back, New chat or another tab.
+            for (const name of ["aiThreadsColumnButton", "aiThreadsButton", "aiNewThread", "aiOpenInTab"])
+                verify(!visualChild(panel, name).visible, name)
+            // The tab follows another chat when told to (the strip's chat tabs share this view).
+            const other = newChat("Other chat")
+            tab.threadId = other
+            tryCompare(tab.controller, "threadId", other)
         }
-        function test_thePanelOffersToOpenAChatInAWindow() {
+        function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")
             const controller = createTemporaryObject(controllerComponent, null)
             verify(controller.openThread(id))
             const panel = createTemporaryObject(panelComponent, scene, {controller: controller})
             const spy = createTemporaryObject(spyComponent, null)
-            spy.target = panel; spy.signalName = "openInWindowRequested"
-            const button = visualChild(panel, "aiOpenInWindow")
+            spy.target = panel; spy.signalName = "openInTabRequested"
+            const button = visualChild(panel, "aiOpenInTab")
             tryCompare(button, "visible", true)
             button.clicked()
             compare(spy.count, 1)
@@ -71,7 +66,7 @@ Item {
             panel.openChatMenu([id], controller.thread, panel, 0, 0)
             const menu = findChild(panel, "aiThreadMenu")
             tryCompare(menu, "opened", true)
-            const item = findChild(menu, "aiChatWindow")
+            const item = findChild(menu, "aiChatTab")
             verify(item.visible)
             item.triggered()
             compare(spy.count, 2)

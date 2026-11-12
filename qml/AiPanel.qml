@@ -11,7 +11,7 @@ Item {
     objectName: "aiPanel"
     property var controller: null
     readonly property var c: controller
-    readonly property bool showingThreads: !c || !c.conversationOpen
+    readonly property bool showingThreads: !inTab && (!c || !c.conversationOpen)
     // Threads chosen in the list (Cmd/Ctrl-click, Shift-click), and where a Shift range starts.
     property var selectedThreads: []
     property int selectionAnchor: -1
@@ -45,7 +45,7 @@ Item {
     // sidebar button shows or hides it, and each place keeps that choice (ai.threadsOnList, ai.threadsInChat).
     property bool threadsOnList: researchStore.setting("ai.threadsOnList", "1") === "1"
     property bool threadsInChat: researchStore.setting("ai.threadsInChat", "0") === "1"
-    readonly property bool threadsShown: wide && (showingThreads ? threadsOnList : threadsInChat)
+    readonly property bool threadsShown: !inTab && wide && (showingThreads ? threadsOnList : threadsInChat)
     function toggleThreadsColumn() {
         if (showingThreads) {
             threadsOnList = !threadsOnList
@@ -262,10 +262,10 @@ Item {
     }
     signal linkActivated(string link)
     signal settingsRequested()
-    // This panel is the one in a window of its own (AiThreadWindow): no button to open another window.
-    property bool inWindow: false
-    // The chat in a window of its own (Main.qml opens it; the chat can stay here as well).
-    signal openInWindowRequested(string threadId)
+    // In a chat tab (AiTab): bound to its conversation, so no Threads, back button or New chat.
+    property bool inTab: false
+    // The conversation in a tab of its own (Main.qml opens it and closes the panel).
+    signal openInTabRequested(string threadId)
     // Conversations moved to the Trash are in the Library's Trash, with papers and notes.
     signal trashRequested()
     function focusQuestion() { question.forceActiveFocus() }
@@ -642,7 +642,7 @@ Item {
             // Wide: the Threads column shown or folded away.
             IconButton {
                 objectName: "aiThreadsColumnButton"
-                visible: root.wide
+                visible: root.wide && !root.inTab
                 icon.name: "sidebar"
                 checked: root.threadsShown
                 description: root.threadsShown ? "Hide Threads" : "Show Threads"
@@ -658,7 +658,7 @@ Item {
             IconButton {
                 objectName: "aiThreadsButton"
                 icon.name: "back"; description: "Chats"
-                visible: !root.showingThreads
+                visible: !root.showingThreads && !root.inTab
                 onClicked: root.c.showThreads()
             }
             Label {
@@ -674,10 +674,10 @@ Item {
                 }
             }
             IconButton {
-                objectName: "aiOpenInWindow"
-                visible: !root.inWindow && !root.showingThreads && !!root.c && root.c.threadId.length > 0
-                icon.name: "external"; description: "Open in New Window"
-                onClicked: root.openInWindowRequested(root.c.threadId)
+                objectName: "aiOpenInTab"
+                visible: !root.inTab && !root.showingThreads && !!root.c && root.c.threadId.length > 0
+                icon.name: "external"; description: "Open in New Tab"
+                onClicked: root.openInTabRequested(root.c.threadId)
             }
             IconButton {
                 objectName: "aiTrashButton"
@@ -686,7 +686,7 @@ Item {
                 onClicked: root.trashRequested()
             }
             // A new chat in the Thread shown (from All Chats: the paper in front's, else General).
-            IconButton { objectName: "aiNewThread"; icon.name: "add"; description: "New chat"; onClicked: { root.c.startIn(root.askKey); root.focusQuestion() } }
+            IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: "New chat"; onClicked: { root.c.startIn(root.askKey); root.focusQuestion() } }
             // The Thread's menu, or the open chat's.
             IconButton {
                 id: headerMore
@@ -1471,11 +1471,11 @@ Item {
         }
         MenuSeparator { visible: threadMenu.place.length > 0; height: visible ? implicitHeight : 0 }
         MenuItem {
-            objectName: "aiChatWindow"
-            visible: threadMenu.ids.length === 1 && !root.inWindow
+            objectName: "aiChatTab"
+            visible: threadMenu.ids.length === 1 && !root.inTab
             height: visible ? implicitHeight : 0
-            text: "Open in New Window"
-            onTriggered: root.openInWindowRequested(threadMenu.row.id)
+            text: "Open in New Tab"
+            onTriggered: root.openInTabRequested(threadMenu.row.id)
         }
         MenuItem {
             visible: threadMenu.ids.length === 1

@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs as Native
-import QtQml.Models
 import Owelk.Ui
 import "Platform.js" as Platform
 import "Shortcuts.js" as Shortcuts
@@ -146,27 +145,8 @@ ApplicationWindow {
         aiController.newThread()
     }
     function openAiThread(id) { if (aiController.openThread(id)) showAi() }
-    // A chat in a window of its own (several can be open; one chat has one window, brought forward again).
-    property var aiWindows: []
-    function openAiWindow(id) {
-        if (!id || !id.length) return
-        if (aiWindows.indexOf(id) < 0) aiWindows = aiWindows.concat([id])
-        else Qt.callLater(function() { const w = aiWindowItems.objectAt(aiWindows.indexOf(id)); if (w) { w.show(); w.raise(); w.requestActivate() } })
-    }
-    function closeAiWindow(id) { aiWindows = aiWindows.filter(function(t) { return t !== id }) }
-    Instantiator {
-        id: aiWindowItems
-        model: window.aiWindows
-        delegate: AiThreadWindow {
-            required property string modelData
-            threadId: modelData
-            workspace: documents
-            onLinkRequested: function(link) { if (!window.restoreFailed) documents.openLink(link) }
-            onSettingsRequested: settingsDialog.openPage("ai")
-            onTrashRequested: if (!window.restoreFailed) { window.homeVisible = false; documents.openLibrary({view: "trash"}) }
-            onClosed: window.closeAiWindow(modelData)
-        }
-    }
+    // The panel's conversation in a tab of its own: the tab shows it from then on, so the panel closes.
+    function openAiInTab(id) { if (!restoreFailed && documents.openAiThread(id, true)) { homeVisible = false; setPanelShown("ai", false) } }
     // A For You paper's page (no PDF to fetch, or one that did not come), in a web tab of its own.
     // A page from Settings (signing in to Google): Settings closes and it opens in a web tab of its own.
     function openWebPage(address) {
@@ -192,7 +172,8 @@ ApplicationWindow {
     // The AI panel shows this thread right now (panel open and in front in its dock).
     function aiThreadInView(id) {
         const dock = aiSide === "left" ? leftDock : rightDock
-        return !focusedReading && aiVisible && dock.activePanel === "ai" && aiController.conversationOpen && aiController.threadId === id
+        return !focusedReading && ((aiVisible && dock.activePanel === "ai" && aiController.conversationOpen && aiController.threadId === id)
+            || (!homeVisible && documents.aiTabShown(id)))
     }
     function togglePanel(panel) {
         const wasFocused = focusedReading
@@ -989,7 +970,7 @@ ApplicationWindow {
             onLinkActivated: function(link) { if (!window.restoreFailed) documents.openLink(link) }
             onNewNoteRequested: function(source) { if (!window.restoreFailed) { if (source.toString().length) documents.newNoteFor(source); else documents.newNote() } }
             onAiRequested: function(spec) { window.askAi(spec) }
-            onAiWindowRequested: function(id) { window.openAiWindow(id) }
+            onAiTabRequested: function(id) { window.openAiInTab(id) }
             visible: panels.length > 0 && !window.focusedReading
             Layout.preferredWidth: window.dockWidth(window.leftDockWidth); Layout.fillHeight: true
             Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth
@@ -1062,7 +1043,7 @@ ApplicationWindow {
             onLinkActivated: function(link) { if (!window.restoreFailed) documents.openLink(link) }
             onNewNoteRequested: function(source) { if (!window.restoreFailed) { if (source.toString().length) documents.newNoteFor(source); else documents.newNote() } }
             onAiRequested: function(spec) { window.askAi(spec) }
-            onAiWindowRequested: function(id) { window.openAiWindow(id) }
+            onAiTabRequested: function(id) { window.openAiInTab(id) }
             visible: panels.length > 0 && !window.focusedReading
             Layout.preferredWidth: window.dockWidth(window.rightDockWidth); Layout.fillHeight: true
             Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth

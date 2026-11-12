@@ -20,7 +20,7 @@ Rectangle {
     signal newNoteRequested(url source)
     signal aiRequested(var spec)
     signal settingsRequested()
-    signal aiWindowRequested(string threadId)
+    signal aiTabRequested(string threadId)
     // The document area (tabs dragged onto a collection) and the Library opened with a filter.
     property var documents: null
     signal libraryFilterRequested(var filter)
@@ -55,7 +55,7 @@ Rectangle {
             documents: root.documents
             onLinkActivated: function(link) { root.linkActivated(link) }
             onSettingsRequested: root.settingsRequested()
-            onOpenInWindowRequested: function(threadId) { root.aiWindowRequested(threadId) }
+            onOpenInTabRequested: function(threadId) { root.aiTabRequested(threadId) }
             onTrashRequested: root.libraryFilterRequested({view: "trash"})
         }
     }

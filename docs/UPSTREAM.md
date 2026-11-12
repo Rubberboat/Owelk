@@ -32,12 +32,12 @@ Commits not listed below are undecided.
 | 777fc77 | 36d5607 | Add Desktop pet to Settings › Appearance: switch, size, break reminder |
 | 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
 | 1ac9db2, 8c4b564 | a424799 | Pet pictures trimmed to what they draw (upstream's keptPicture) and the background picture through the pages under the ink (upstream's PictureLayer); this fork adds the photo cut-out on macOS and the switch for the pages |
+| a7ffbd0, 5828fca | AI chat tabs | feat: an AI chat opens in a tab of its own (Open in New Tab); the chat's own controller, without upstream's shared AiRuns, so the panel closes when a chat opens in a tab |
 
 ## Skipped
 
 | Upstream | Why |
 |---|---|
-| 5828fca | Open in New Tab needs upstream's AI tabs (a7ffbd0, edc2e91's shared AiRuns), not ported; this fork opens a chat in a window instead (AiThreadWindow). |
 | c34a2fa | Send now builds on upstream's queued questions (74f317d), not ported. |
 | 93b0a3f | Fits the composer bar with upstream's web-search button (61d4d52), not ported. |
 | cfd387c, 23f15a4 | Settings categories and search: For You has a page of its own here (noted with 7048e9f). |
