@@ -285,7 +285,7 @@ Item {
             anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; anchors.topMargin: 7; anchors.bottomMargin: 7
             readOnly: true; selectByMouse: true
             textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-            color: Theme.onAccent; font.pixelSize: Theme.answerSize - 1
+            color: Theme.onAccent; font.pixelSize: Theme.answerSize - 1; font.family: Theme.answerFamily
             renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
             selectionColor: Theme.onAccent; selectedTextColor: Theme.accent
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: function(point) { root.openTextMenu(bubbleText, point.position) } }
@@ -427,7 +427,8 @@ Item {
         textFormat: TextEdit.RichText; wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
         // Size, spacing and drawing are the reader's (Settings › AI › Answer text).
         renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
-        color: Theme.text; font.pixelSize: Theme.answerSize
+        color: Theme.text; font.pixelSize: Theme.answerSize; font.family: Theme.answerFamily
+        horizontalAlignment: Theme.answerJustify ? TextEdit.AlignJustify : TextEdit.AlignLeft
         selectionColor: Theme.mix(Theme.accent, Theme.field, .65); selectedTextColor: Theme.text
         onLinkActivated: function(link) { root.linkActivated(link) }
         HoverHandler { cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }

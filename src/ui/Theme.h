@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 #include <QWindow>
 #include <QVariantList>
 #include <QVariantMap>
@@ -107,6 +108,14 @@ class Theme : public QObject {
     Q_PROPERTY(bool answerColumn READ answerColumn WRITE setAnswerColumn NOTIFY changed)
     Q_PROPERTY(int answerWidth READ answerWidth NOTIFY changed)
     Q_PROPERTY(bool answerNative READ answerNative WRITE setAnswerNative NOTIFY changed)
+    // The typeface of answers: "" for the interface's own, else one of answerFonts (every typeface this
+    // computer has, as a word processor lists them). Letters it lacks (Hangul in a Latin face) come from the system's font.
+    // answerFamily is the family to draw with.
+    Q_PROPERTY(QString answerFont READ answerFont WRITE setAnswerFont NOTIFY changed)
+    Q_PROPERTY(QString answerFamily READ answerFamily NOTIFY changed)
+    Q_PROPERTY(QStringList answerFonts READ answerFonts CONSTANT)
+    // Lines of an answer filled to both edges, as in a printed page.
+    Q_PROPERTY(bool answerJustify READ answerJustify WRITE setAnswerJustify NOTIFY changed)
 
     // Annotation inks are document data, not theme: they never follow the accent.
     Q_PROPERTY(QVariantList annotationInks READ annotationInks CONSTANT)
@@ -178,6 +187,12 @@ public:
     void setAnswerColumn(bool on);
     int answerWidth() const { return m_answerColumn ? answerSize() * 48 : 0; }
     bool answerNative() const { return m_answerNative; }
+    QString answerFont() const { return m_answerFont; }
+    void setAnswerFont(const QString &family);
+    QString answerFamily() const;
+    static QStringList answerFonts();
+    bool answerJustify() const { return m_answerJustify; }
+    void setAnswerJustify(bool on);
     void setAnswerNative(bool on);
     QVariantList annotationInks() const;
     QString defaultInk() const;
@@ -201,9 +216,11 @@ private:
     ResearchStore *m_store = nullptr;
     QString m_theme = "neutral", m_accentName = "blue";
     int m_textSize = 13;
-    int m_answerOffset = 2; // answerSize() - m_textSize, -1..5
+    int m_answerOffset = 2; // answerSize() - m_textSize, -3..12
     QString m_answerSpacing = "comfortable";
     bool m_answerColumn = true, m_answerNative = true;
+    QString m_answerFont;
+    bool m_answerJustify = false;
     bool m_invertPages = false, m_dark = false, m_verticalTabs = false;
     QString m_appIcon = "paper";
     void showAppIcon(bool finderToo);

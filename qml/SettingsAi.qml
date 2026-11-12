@@ -125,12 +125,24 @@ ColumnLayout {
             Slider {
                 objectName: "answerSizeSlider"
                 Layout.preferredWidth: 180
-                from: Theme.textSize - 1; to: Theme.textSize + 5; stepSize: 1; snapMode: Slider.SnapAlways
+                from: Theme.textSize - 3; to: Theme.textSize + 12; stepSize: 1; snapMode: Slider.SnapAlways
                 value: Theme.answerSize
                 onMoved: Theme.answerSize = value
             }
             Icon { name: "text"; size: Theme.fontTitle; color: Theme.textTertiary }
             Label { text: Theme.answerSize + qsTr(" pt"); color: Theme.textSecondary; Layout.preferredWidth: 40; horizontalAlignment: Text.AlignRight }
+        }
+        SettingsRow {
+            objectName: "settingsRow-answerFont"
+            label: "Typeface"
+            detail: "Any typeface on this computer (type its first letters in the list); Hangul and other letters it lacks are drawn in the system's own"
+            ComboBox {
+                objectName: "answerFontBox"
+                Layout.preferredWidth: 200
+                model: ["System"].concat(Theme.answerFonts)
+                currentIndex: Math.max(0, Theme.answerFonts.indexOf(Theme.answerFont) + 1)
+                onActivated: function(index) { Theme.answerFont = index ? Theme.answerFonts[index - 1] : "" }
+            }
         }
         SettingsRow {
             objectName: "settingsRow-answerSpacing"
@@ -144,6 +156,12 @@ ColumnLayout {
                 currentIndex: Math.max(0, spacings.indexOf(Theme.answerSpacing))
                 onActivated: function(index) { Theme.answerSpacing = spacings[index] }
             }
+        }
+        SettingsRow {
+            objectName: "settingsRow-answerJustify"
+            label: "Justify"
+            detail: "Lines filled to both edges, as on a printed page"
+            Switch { objectName: "answerJustifySwitch"; checked: Theme.answerJustify; onToggled: Theme.answerJustify = checked }
         }
         SettingsRow {
             objectName: "settingsRow-answerColumn"
@@ -170,7 +188,8 @@ ColumnLayout {
                     readOnly: true; activeFocusOnPress: false
                     textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
                     renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
-                    color: Theme.text; font.pixelSize: Theme.answerSize
+                    color: Theme.text; font.pixelSize: Theme.answerSize; font.family: Theme.answerFamily
+                    horizontalAlignment: Theme.answerJustify ? TextEdit.AlignJustify : TextEdit.AlignLeft
                     text: researchStore.markdownHtml(qsTr("**Attention** lets each word look at the others and weigh which matter here.\n\n- Each word asks a question.\n- The others answer, and the closest answers count most.\n\nThe result is a new meaning for every word, read in its sentence."),
                                                      Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight)
                 }

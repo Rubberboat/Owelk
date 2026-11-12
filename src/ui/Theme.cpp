@@ -64,11 +64,13 @@ Theme::Theme(ResearchStore *store, QObject *parent) : QObject(parent), m_store(s
         if (knownTheme(theme)) m_theme = theme;
         m_accentName = accentFor(m_store->setting("appearance.accent")).id;
         m_textSize = qBound(11, m_store->setting("appearance.textSize", "13").toInt(), 17);
-        m_answerOffset = qBound(-1, m_store->setting("ai.answerSizeOffset", "2").toInt(), 5);
+        m_answerOffset = qBound(-3, m_store->setting("ai.answerSizeOffset", "2").toInt(), 12);
         if (const auto spacing = m_store->setting("ai.answerSpacing"); spacing == "compact" || spacing == "relaxed")
             m_answerSpacing = spacing;
         m_answerColumn = m_store->setting("ai.answerColumn", "1") == "1";
         m_answerNative = m_store->setting("ai.answerNative", "1") == "1";
+        m_answerJustify = m_store->setting("ai.answerJustify", "0") == "1";
+        if (const auto family = m_store->setting("ai.answerFont"); answerFonts().contains(family)) m_answerFont = family;
         m_invertPages = m_store->setting("appearance.invertPages") == "1";
         m_verticalTabs = m_store->setting("appearance.verticalTabs") == "1";
         m_titleBar = m_store->setting("appearance.titleBar", "1") == "1";
@@ -219,7 +221,7 @@ void Theme::setTextSize(int size)
 
 void Theme::setAnswerSize(int size)
 {
-    const int offset = qBound(-1, size - m_textSize, 5);
+    const int offset = qBound(-3, size - m_textSize, 12);
     if (offset == m_answerOffset) return;
     m_answerOffset = offset;
     save("ai.answerSizeOffset", QString::number(offset));
@@ -255,6 +257,42 @@ void Theme::setAnswerNative(bool on)
     m_answerNative = on;
     save("ai.answerNative", on ? "1" : "0");
     emit changed();
+}
+
+// Every typeface this computer has, as a word processor lists them (the system's private ones, whose names
+// begin with a dot, are left out).
+QStringList Theme::answerFonts()
+{
+    static const QStringList have = [] {
+        QStringList list;
+        for (const auto &family : QFontDatabase::families())
+            if (!family.startsWith('.') && !list.contains(family)) list.append(family);
+        list.sort(Qt::CaseInsensitive);
+        return list;
+    }();
+    return have;
+}
+
+void Theme::setAnswerJustify(bool on)
+{
+    if (on == m_answerJustify) return;
+    m_answerJustify = on;
+    save("ai.answerJustify", on ? "1" : "0");
+    emit changed();
+}
+
+void Theme::setAnswerFont(const QString &family)
+{
+    const QString next = answerFonts().contains(family) ? family : QString();
+    if (next == m_answerFont) return;
+    m_answerFont = next;
+    save("ai.answerFont", next);
+    emit changed();
+}
+
+QString Theme::answerFamily() const
+{
+    return m_answerFont.isEmpty() ? QGuiApplication::font().family() : m_answerFont;
 }
 
 void Theme::setInvertPages(bool on)

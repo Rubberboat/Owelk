@@ -94,6 +94,37 @@ Item {
             memory.prune(["a"])
             compare(Object.keys(memory.byTab), ["a"])
         }
+        function test_answersAreSetInTheChosenTypeface() {
+            const id = newChat("Typeface chat")
+            const tab = createTemporaryObject(tabComponent, scene, {threadId: id, width: 600, height: 600})
+            tryCompare(tab.controller, "threadId", id)
+            const answer = visualChild(findChild(tab, "aiTabPanel"), "aiMessage-1")
+            const system = answer.font.family
+            compare(Theme.answerFont, "")
+            // Only faces this computer has are offered; one that is not there is not taken.
+            Theme.answerFont = "No Such Face"
+            compare(Theme.answerFont, "")
+            if (Theme.answerFonts.indexOf("Times New Roman") < 0) skip("Times New Roman is not installed here")
+            Theme.answerFont = "Times New Roman"
+            compare(researchStore.setting("ai.answerFont"), "Times New Roman")
+            compare(answer.font.family, "Times New Roman")
+            Theme.answerFont = ""
+            compare(answer.font.family, system)
+            // Every typeface here is offered, in order, without the system's private ones.
+            verify(Theme.answerFonts.length > 5)
+            verify(!Theme.answerFonts.some(function(f) { return f.charAt(0) === "." }))
+            // Justified lines, and a size well beyond the interface's.
+            compare(answer.horizontalAlignment, TextEdit.AlignLeft)
+            Theme.answerJustify = true
+            compare(answer.horizontalAlignment, TextEdit.AlignJustify)
+            Theme.answerJustify = false
+            const size = Theme.answerSize
+            Theme.answerSize = Theme.textSize + 12
+            compare(answer.font.pixelSize, Theme.textSize + 12)
+            Theme.answerSize = Theme.textSize + 40
+            compare(Theme.answerSize, Theme.textSize + 12)
+            Theme.answerSize = size
+        }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")
             const controller = createTemporaryObject(controllerComponent, null)
