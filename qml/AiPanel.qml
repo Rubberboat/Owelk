@@ -275,7 +275,7 @@ Item {
     // The reader's turn: an accent bubble that hugs its text, with room on the left like a messenger.
     component Bubble: Rectangle {
         property alias text: bubbleText.text
-        readonly property real room: conversation.width - Math.min(40, conversation.width * 0.12)
+        readonly property real room: conversation.column - Math.min(40, conversation.column * 0.12)
         Layout.alignment: Qt.AlignRight
         Layout.preferredWidth: Math.min(room, bubbleText.implicitWidth + 18)
         implicitHeight: bubbleText.contentHeight + 14
@@ -285,7 +285,8 @@ Item {
             anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; anchors.topMargin: 7; anchors.bottomMargin: 7
             readOnly: true; selectByMouse: true
             textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-            color: Theme.onAccent; font.pixelSize: Theme.fontSmall
+            color: Theme.onAccent; font.pixelSize: Theme.answerSize - 1
+            renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
             selectionColor: Theme.onAccent; selectedTextColor: Theme.accent
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: function(point) { root.openTextMenu(bubbleText, point.position) } }
         }
@@ -424,7 +425,9 @@ Item {
     component AnswerText: TextEdit {
         readOnly: true; selectByMouse: true
         textFormat: TextEdit.RichText; wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-        color: Theme.text; font.pixelSize: Theme.fontBody
+        // Size, spacing and drawing are the reader's (Settings › AI › Answer text).
+        renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
+        color: Theme.text; font.pixelSize: Theme.answerSize
         selectionColor: Theme.mix(Theme.accent, Theme.field, .65); selectedTextColor: Theme.text
         onLinkActivated: function(link) { root.linkActivated(link) }
         HoverHandler { cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }
@@ -871,11 +874,22 @@ Item {
             onCountChanged: follow()
             // Turns above are laid out after the view moves; it keeps to the end while following.
             onContentHeightChanged: follow()
-            delegate: ColumnLayout {
-                id: message
+            // The turns' column: in a wide chat (a chat tab), about 48 characters of answer wide and centred
+            // (Settings › AI › Answer text); the view itself stays full width, so it scrolls anywhere.
+            readonly property real column: Theme.answerWidth > 0 ? Math.min(width, Theme.answerWidth) : width
+            readonly property real inset: Math.round((width - column) / 2)
+            delegate: Item {
+                id: turn
                 required property var modelData
                 required property int index
                 width: ListView.view.width
+                height: message.implicitHeight
+                ColumnLayout {
+                id: message
+                readonly property var modelData: turn.modelData
+                readonly property int index: turn.index
+                x: conversation.inset
+                width: conversation.column
                 spacing: 4
                 // What went with the question, above it.
                 Flow {
@@ -883,7 +897,7 @@ Item {
                     objectName: "aiSent-" + message.index
                     visible: sent.length > 0
                     Layout.fillWidth: true
-                    Layout.leftMargin: Math.min(40, conversation.width * 0.12)
+                    Layout.leftMargin: Math.min(40, conversation.column * 0.12)
                     // Right-aligned like the question; filled from the right, so the list is reversed.
                     layoutDirection: Qt.RightToLeft
                     spacing: 4
@@ -911,7 +925,7 @@ Item {
                     visible: message.modelData.role === "assistant"
                     objectName: "aiMessage-" + message.index
                     Layout.fillWidth: true
-                    text: visible ? researchStore.markdownHtml(message.modelData.content, Theme.accent, Theme.text, Theme.fontBody) : ""
+                    text: visible ? researchStore.markdownHtml(message.modelData.content, Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight) : ""
                 }
                 Label {
                     objectName: "aiCutOff-" + message.index
@@ -962,8 +976,14 @@ Item {
                     }
                 }
             }
-            footer: ColumnLayout {
+            }
+            footer: Item {
                 width: conversation.width
+                height: foot.implicitHeight
+                ColumnLayout {
+                id: foot
+                x: conversation.inset
+                width: conversation.column
                 spacing: 4
                 Bubble {
                     visible: root.c && root.c.pendingQuestion.length > 0
@@ -984,7 +1004,7 @@ Item {
                     objectName: "aiAnswer"
                     visible: root.c && root.c.answer.length > 0
                     Layout.fillWidth: true
-                    text: root.c && root.c.answer.length ? researchStore.markdownHtml(root.c.answer, Theme.accent, Theme.text, Theme.fontBody) : ""
+                    text: root.c && root.c.answer.length ? researchStore.markdownHtml(root.c.answer, Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight) : ""
                     onTextChanged: conversation.follow()
                 }
                 Label {
@@ -1009,6 +1029,7 @@ Item {
                     text: "Open Settings…"; implicitHeight: Theme.rowHeight - 2
                     onClicked: root.settingsRequested()
                 }
+            }
             }
             // Scrolled up while newer text sits below: one click back to the latest.
             IconButton {

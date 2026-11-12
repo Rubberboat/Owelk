@@ -50,6 +50,27 @@ Item {
             tab.threadId = other
             tryCompare(tab.controller, "threadId", other)
         }
+        function test_aWideChatTabKeepsAReadableColumnInTheMiddle() {
+            const id = newChat("Wide chat")
+            const tab = createTemporaryObject(tabComponent, scene, {threadId: id, width: 1400, height: 600})
+            tryCompare(tab.controller, "threadId", id)
+            const view = visualChild(findChild(tab, "aiTabPanel"), "aiConversation")
+            Theme.answerColumn = true
+            // About 48 characters of answer wide, centred; answers in their own size.
+            compare(view.column, Theme.answerSize * 48)
+            fuzzyCompare(view.inset, (view.width - view.column) / 2, 1)
+            const answer = visualChild(view, "aiMessage-1")
+            tryVerify(function() { return answer.width > 0 })
+            compare(answer.width, view.column)
+            compare(answer.font.pixelSize, Theme.answerSize)
+            fuzzyCompare(answer.mapToItem(view, 0, 0).x, view.inset, 1)
+            // Turned off, the conversation fills the tab; a narrow panel is never narrowed further.
+            Theme.answerColumn = false
+            compare(view.column, view.width)
+            Theme.answerColumn = true
+            tab.width = 400
+            tryVerify(function() { return view.column === view.width })
+        }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")
             const controller = createTemporaryObject(controllerComponent, null)

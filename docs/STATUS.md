@@ -44,6 +44,14 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-12): 읽기 좋은 AI 답변 (from x-or-b's 07ddd9e)
+
+- 답변 글자 크기(앱 글자 + 2가 기본), 줄 간격과 그에 맞는 문단·제목 간격(Compact/Comfortable/Relaxed), 넓은 채팅 탭에서 가운데 정렬된 읽기 폭(답변 글자 48자 분량), 시스템 글자 렌더링. Settings › AI › Answer text에서 조절하고 미리보기가 바로 바뀝니다.
+- Markdown 본문이 화면이 준 글자 크기를 따릅니다(Qt가 <body>에 앱 글꼴을 써넣어 font.pixelSize를 이기던 문제).
+- 분할 화면에서 채팅 탭이 앞에 있는 칸의 최소 폭은 320(논문 칸은 도구 막대 때문에 440 그대로)이라, 채팅 옆 논문을 더 넓게 둘 수 있습니다. 채팅 칸이 어느 폭에서 더 안 커지는 것은 옆 논문 칸이 440보다 좁아지지 않기 때문입니다.
+- 가져오지 않은 부분: upstream의 "Back to the question" 고침, 외부 그림 주소 제거, 한글 표기 번역.
+- 검증: tst_aitab 5개, tst_tree 19개, tst_aitabs_workspace 5개, store_and_pdf, ai_providers 통과. tst_threads의 test_9a, tst_settings의 test_chatGptAccountIsAskedForAtStart는 이전부터 실패. 실제 화면에서의 모양은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-12): AI 채팅을 탭으로 (from x-or-b's a7ffbd0, 5828fca)
 
 - 열어 둔 채팅의 제목 옆 ↗ 버튼(Open in New Tab) 또는 채팅 목록 메뉴의 "Open in New Tab"으로 그 채팅이 문서 영역의 탭이 됩니다. 한 채팅은 탭 하나(다시 열면 있던 탭으로 이동)이고, 탭이 생기면 AI 패널은 닫힙니다. 분할 화면에 논문 옆으로 둘 수 있고 세션을 다시 열면 돌아옵니다.

@@ -231,7 +231,11 @@ function split(node, target, added, edge) {
 // Split groups meet at a 1px edge (the handle widens its grab area beyond it).
 var splitGap = 1
 function minimum(node) {
-    if (node.kind === "group") return {width: 440, height: 280}
+    // A paper needs room for its toolbar; a chat reads well narrower, so the paper beside it can be wider.
+    if (node.kind === "group") {
+        const front = (node.tabs || []).find(function(t) { return t.id === node.activeTab })
+        return {width: front && front.kind === "ai" ? 320 : 440, height: 280}
+    }
     const a = minimum(node.first), b = minimum(node.second)
     return node.axis === "horizontal" ? {width: a.width + b.width + splitGap, height: Math.max(a.height, b.height)}
         : {width: Math.max(a.width, b.width), height: a.height + b.height + splitGap}

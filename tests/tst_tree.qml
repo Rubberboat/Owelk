@@ -249,6 +249,13 @@ TestCase {
         compare(restored.tree.tabs[0].source, "https://example.com/?q=a%20b")
         compare(saved.tabs[0].source, "https://example.com/?q=a b") // The input is left as it was.
     }
+    function test_aChatInFrontNeedsLessWidthThanAPaper() {
+        const paper = Tree.group([Tree.tab("file:///a.pdf")]), chat = Tree.group([Tree.aiTab("thread-1", "Chat")])
+        compare(Tree.minimum(paper).width, 440)
+        compare(Tree.minimum(chat).width, 320)
+        // Side by side: the paper can take all but the chat's 320.
+        compare(Tree.minimum({kind: "split", axis: "horizontal", first: paper, second: chat}).width, 440 + 320 + Tree.splitGap)
+    }
     function test_splitGeometryAndRoundTrip() {
         let tree = Tree.group([Tree.tab("file:///a.pdf")])
         for (let i = 0; i < 8; ++i) tree = Tree.split(tree, Tree.leaves(tree)[0].id, Tree.group([Tree.tab("file:///b.pdf")]), i % 2 ? "bottom" : "right")
