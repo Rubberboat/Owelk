@@ -167,7 +167,16 @@ Item {
         const file = ai.saveClipboardImage()
         return file.length > 0 && attachImage(file)
     }
-    readonly property var actions: ({translate: "Translate", ask: "Ask"})
+    readonly property var actions: ({translate: "Translate", ask: "Ask", guide: "Paper Guide"})
+    // This fork's Paper Guide (AiContext's "guide"): research question, method, results, limits (the authors' and the
+    // AI's apart) and the figures to look at, each with its page. In a new chat about the paper.
+    function paperGuide(source) {
+        const paper = source && source.toString().length ? source : spec.source && spec.source.toString().length ? spec.source
+                    : reader && reader.source ? reader.source : ""
+        if (!paper.toString().length) return false
+        begin({action: "guide", scope: "paper", source: paper, fresh: true, label: "Paper Guide"})
+        return true
+    }
     // What goes into the request, shown as chips before anything is sent.
     readonly property var attachments: {
         const list = []

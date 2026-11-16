@@ -44,6 +44,11 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-17): Paper Guide를 꺼내기 쉽게
+
+- 이 포크의 Paper Guide with AI(연구 질문·핵심 방법·주요 결과·한계(저자 진술과 AI 추론 구분)·볼 그림과 표, 각 항목에 쪽 인용)를 upstream AI로 바꾼 뒤에도 그대로 쓰도록 연결하고, 찾기 쉽게 했습니다: AI 패널에서 논문 채팅을 새로 열면 첨부 줄에 Paper Guide 칩, AI 메뉴 Paper Guide with AI(⇧⌘G), 명령 팔레트 "/paper guide", 그리고 기존의 리더 More 메뉴·페이지 우클릭 메뉴.
+- 검증: tst_aitab 8개(칩과 요청 내용), PDF 리더 57개, AiTest의 guide 프롬프트 테스트. 실제 AI 답은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-16): 다 읽은 논문 세 줄 정리 (from x-or-b's 17a0254)
 
 - 논문 하나를 읽음으로 표시하면(Mark Paper as Read 등) 위쪽에 "Marked as read. Keep three lines about it?" 알림이 뜹니다. Write Note는 "제목 · Summary" 노트(논문 링크, Key idea / Method / Limits 빈 줄)를 논문 옆에 열고, Draft with AI는 같은 노트를 열고 AI가 논문 전체를 읽고 세 줄을 채워 넣습니다(그 대화 링크 포함). 여러 편을 한꺼번에 읽음으로 바꾸면 묻지 않고, 12초 뒤 사라집니다.

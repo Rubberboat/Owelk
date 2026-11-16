@@ -126,6 +126,24 @@ Item {
             compare(Theme.answerSize, Theme.textSize + 12)
             Theme.answerSize = size
         }
+        function test_thePaperGuideIsOneClickAway() {
+            const controller = createTemporaryObject(controllerComponent, null)
+            const panel = createTemporaryObject(panelComponent, scene, {controller: controller})
+            // A new chat about a paper, nothing asked yet: the Paper Guide chip is there.
+            controller.newThread(fixtureSource)
+            const chip = visualChild(panel, "aiPaperGuide")
+            tryCompare(chip, "visible", true)
+            chip.clicked()
+            // It asks for the guide about that paper, in a chat of its own.
+            compare(controller.spec.action, "guide")
+            compare(controller.spec.label, "Paper Guide")
+            verify(researchStore.sameSource(controller.spec.source, fixtureSource))
+            compare(controller.actions.guide, "Paper Guide")
+            // Without a paper there is no guide to make.
+            controller.newThread("")
+            verify(!controller.paperGuide(""))
+            verify(!chip.visible)
+        }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")
             const controller = createTemporaryObject(controllerComponent, null)

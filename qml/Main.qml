@@ -147,6 +147,12 @@ ApplicationWindow {
     function showAi() { readingFocus = false; setPanelShown("ai", true); closeOthers("ai") }
     function askAi(spec) { showAi(); aiController.begin(spec) }
     // Ask AI (shortcut): about the selection in the paper in front, or a new chat about that paper.
+    // The Paper Guide for the paper in front, in the AI panel.
+    function paperGuideNow() {
+        if (homeVisible || !currentReader || !currentReader.source.toString().length) { notify("Open a paper first."); return }
+        showAi()
+        aiController.paperGuide(currentReader.source)
+    }
     function askAiNow() {
         if (!homeVisible && currentReader && currentReader.selectedText.length) { currentReader.askAboutSelection(); return }
         showAi()
@@ -700,6 +706,7 @@ ApplicationWindow {
             case "/document": window.togglePanel("document"); break
             case "/annotations": window.toggleAnnotations(); break
             case "/paper note": if (window.currentReader) documents.newNoteFor(window.currentReader.source); break
+            case "/paper guide": window.paperGuideNow(); break
             case "/close tab": documents.closeActiveTab(); break
             case "/new tab": if (!window.restoreFailed) documents.newHomeTab(); break
             case "/reopen tab": documents.reopenClosedTab(); break
@@ -776,6 +783,7 @@ ApplicationWindow {
             Action { objectName: "commentAction"; text: "Comment"; shortcut: window.keys("comment"); enabled: !window.homeVisible && !!window.currentReader; onTriggered: window.currentReader.setTool("comment") }
             Action { objectName: "darkPagesAction"; text: "Dark Pages"; shortcut: window.keys("darkPages"); checkable: true; checked: Theme.invertPages; enabled: Theme.canInvertPages; onTriggered: Theme.invertPages = checked }
             Action { objectName: "askAiAction"; text: "Ask AI"; shortcut: window.keys("askAi"); enabled: !window.restoreFailed; onTriggered: window.askAiNow() }
+            Action { objectName: "paperGuideMenuAction"; text: "Paper Guide with AI"; shortcut: window.keys("paperGuide"); enabled: !window.restoreFailed && !window.homeVisible && !!window.currentReader; onTriggered: window.paperGuideNow() }
             MenuSeparator {}
             Action { objectName: "filesPanelAction"; text: "Library Panel"; shortcut: window.keys("filesPanel"); onTriggered: window.togglePanel("files") }
             Action { objectName: "documentPanelAction"; text: "Document Panel"; shortcut: window.keys("documentPanel"); onTriggered: window.togglePanel("document") }

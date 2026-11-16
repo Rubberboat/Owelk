@@ -41,7 +41,8 @@ const actions = [
     {id: "markRegion", group: "Reading", name: "Mark Region", mac: "Ctrl+Shift+C", other: "Ctrl+Shift+C"},
     {id: "darkPages", group: "Reading", name: "Dark Pages", mac: "Ctrl+Shift+D", other: "Ctrl+Shift+D"},
     {id: "newNote", group: "Notes and AI", name: "New Note", mac: "Ctrl+Shift+N", other: "Ctrl+Shift+N"},
-    {id: "askAi", group: "Notes and AI", name: "Ask AI (the selection, or the paper)", mac: "Ctrl+Shift+A", other: "Ctrl+Shift+A"}
+    {id: "askAi", group: "Notes and AI", name: "Ask AI (the selection, or the paper)", mac: "Ctrl+Shift+A", other: "Ctrl+Shift+A"},
+    {id: "paperGuide", group: "Notes and AI", name: "Paper Guide with AI", mac: "Ctrl+Shift+G", other: "Ctrl+Shift+G"}
 ]
 
 function defaultKeys(id, os) {

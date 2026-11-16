@@ -942,6 +942,15 @@ Item {
                     onRemoved: { const kind = modelData.kind, at = modelData.index; Qt.callLater(function() { root.c.detach(kind, at) }) }
                 }
             }
+            // A chat about a paper not asked yet: the Paper Guide in one click (this fork).
+            Chip {
+                objectName: "aiPaperGuide"
+                visible: !!root.c && root.c.conversationOpen && root.c.messages.length === 0 && !root.c.streaming
+                         && !!root.c.spec.source && root.c.spec.source.toString().length > 0
+                text: qsTr("Paper Guide")
+                ToolTip.text: qsTr("Research question, method, results, limits and the figures to look at, each with its page")
+                onClicked: root.c.paperGuide(root.c.spec.source)
+            }
             // Several papers or a collection: each read whole for the next question (a request per paper, then
             // the answer from what each says) instead of an overview of each and passages.
             Chip {
