@@ -5,8 +5,10 @@
 #include <QPointer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <memory>
 
 class AiProvider;
+class ChatGptAccount;
 class CodexBridge;
 class QNetworkAccessManager;
 class ResearchStore;
@@ -36,6 +38,10 @@ public:
     // Where keys are kept on this system, for Settings.
     Q_INVOKABLE QString keyStorage() const;
     Q_INVOKABLE bool consented(const QString &provider) const;
+    // Attached pictures no chat refers to, a day old or more, are deleted (runs a little after start).
+    Q_INVOKABLE void sweepAttachments();
+    // Ollama's host is this computer (localhost, 127.0.0.1, ::1).
+    bool ollamaIsLocal() const;
     Q_INVOKABLE void giveConsent(const QString &provider);
     // spec: provider, action (ask|translate), question, source, page (0-based), scope (selection|page|
     // paper|library|none), selection, quote, noteIds, imageFiles and imageLabels (what each image is, for
@@ -46,8 +52,9 @@ public:
     // quick (a fast model, little reasoning) and kept nowhere. spec: source, page (0-based), text. Only the
     // text and the sentences around it are sent. Streams delta(request, text) and ends with
     // finished(request, text, {model}) or failed.
-    Q_INVOKABLE int gloss(const QVariantMap &spec);
+    // What a gloss answer is cached by: the place, the words and the model that would answer (this fork).
     Q_INVOKABLE QString glossCacheKey(const QVariantMap &spec) const;
+    Q_INVOKABLE int gloss(const QVariantMap &spec);
     // What Gloss uses with a provider (Settings → AI, or the Gloss popup): a model, or "auto" for a fast one
     // (Claude Haiku; elsewhere the chat model), and a reasoning effort (default low).
     Q_INVOKABLE QString glossModel(const QString &provider) const;
@@ -63,6 +70,9 @@ public:
     // Models the provider offers: Claude's current lineup, the OpenAI/Ollama/Codex lists from the service.
     Q_INVOKABLE void listModels(const QString &provider);
     Q_INVOKABLE void cancel(int request);
+    // Owelk is closing: every answer still being written is stopped and kept in its conversation with what
+    // arrived, its question too when nothing had arrived yet (marked closed).
+    void closeAll();
     Q_INVOKABLE void testConnection(const QString &provider);
     // Suggest named groups for open tabs. tabs: [{id, title, url, kind, authors, year, opening}].
     // Answered by tabsOrganized(request, groups [{name, tabIds}], error). Nothing is changed here.
@@ -75,19 +85,25 @@ public:
     // conclusion of each); aspects: the table's columns. Streams comparisonDelta(request, text) and ends
     // with papersCompared(request, markdown, error).
     Q_INVOKABLE int comparePapers(const QVariantList &papers, const QStringList &aspects);
-    // Translate only the search query into equivalent English terms; answered by searchTranslated.
-    Q_INVOKABLE int translateSearch(const QString &query);
     // How relevant new papers are to what the reader follows, with one sentence each for why. papers:
     // [{id, title, authors, year, abstract}]; interests: the topics and followed collections, as text.
     // Answered by papersRanked(request, [{id, score (0-100), why}], error). Nothing is changed here.
     Q_INVOKABLE int rankPapers(const QVariantList &papers, const QString &interests);
     // Whether the chosen provider is set up and the reader agreed to send it material.
-    Q_INVOKABLE bool canSend() const;
+    bool canSend() const;
+    // Translate only the search query into equivalent English terms; answered by searchTranslated (this fork's
+    // Korean search).
+    Q_INVOKABLE int translateSearch(const QString &query);
     QString providerName() const;
     // Codex app server: account status, ChatGPT sign-in (opens the browser) and sign-out.
     Q_INVOKABLE void refreshCodexAccount();
     Q_INVOKABLE void codexSignIn();
     Q_INVOKABLE void codexSignOut();
+    // Sign in with ChatGPT (the plan pays for answers): {signedIn, registered, planUsage, email, pending}; sign-in
+    // opens the browser, sign-out also ends the session at OpenAI.
+    Q_INVOKABLE QVariantMap chatGptAccount() const;
+    Q_INVOKABLE void chatGptSignIn();
+    Q_INVOKABLE void chatGptSignOut();
     // A pasted screenshot: saved under the data folder and returned as a file URL (empty if none).
     bool clipboardHasImage() const;
     Q_INVOKABLE QString saveClipboardImage();
@@ -104,16 +120,19 @@ signals:
     void delta(int request, const QString &text);
     // Summarized reasoning while the answer is prepared (kept with the answer, never resent).
     void thinking(int request, const QString &text);
+    // What a long preparation is doing ("Reading each paper in full · 2 of 5 done"), shown until the answer.
+    void progress(int request, const QString &text);
     void finished(int request, const QString &text, const QVariantMap &details);
     void failed(int request, const QString &error);
     void connectionTested(const QString &provider, bool ok, const QString &detail);
     void tabsOrganized(int request, const QVariantList &groups, const QString &error);
     void papersOrganized(int request, const QVariantList &groups, const QString &error);
-    void searchTranslated(int request, const QStringList &terms, const QString &error);
-    void papersRanked(int request, const QVariantList &ranking, const QString &error);
     void comparisonDelta(int request, const QString &text);
     void papersCompared(int request, const QString &markdown, const QString &error);
+    void papersRanked(int request, const QVariantList &ranking, const QString &error);
+    void searchTranslated(int request, const QStringList &terms, const QString &error);
     void codexAccountChanged(const QVariantMap &account);
+    void chatGptAccountChanged(const QVariantMap &account);
     // models: [{id, name}]
     void modelsLoaded(const QString &provider, const QVariantList &models);
     void notationChanged(const QUrl &source);
@@ -130,6 +149,11 @@ private:
         const QString &model, bool stopped);
     // "Ask your library": search terms from the question (one short request), then the matching passages.
     void retrieveLibrary(int request, const QString &provider, QVariantMap spec, QVariantMap prepared);
+    // "Read each paper in full": a request per paper writes notes on it for the question (a few at a time), then
+    // the answer is written from those notes (readNext starts the next paper, or the answer once all are read).
+    struct Reading;
+    void readEach(int request, const QString &provider, const QVariantMap &spec, const QVariantMap &prepared);
+    void readNext(int request, const std::shared_ptr<Reading> &reading);
     // Shared by tab and paper organization: items are named <prefix>1…N in the prompt, and the
     // answer's groups list them under memberKey. reply(request, groups [{name, ids}], error).
     using GroupReply = void (AiService::*)(int, const QVariantList &, const QString &);
@@ -138,10 +162,11 @@ private:
     ResearchStore *m_store;
     QNetworkAccessManager *m_network;
     CodexBridge *m_codex;
+    ChatGptAccount *m_chatgpt;
     QHash<int, QPointer<AiProvider>> m_running;
-    // Chats made for a request whose question is not stored yet: removed if it fails before then, so no
-    // chat is left with only a title.
-    QHash<int, QString> m_fresh;
+    // The papers being read for a request (Read each paper in full), stopped with it.
+    QHash<int, QList<QPointer<AiProvider>>> m_readers;
+    bool m_closing = false;
     int m_nextRequest = 0;
     QVariantMap m_codexAccount;
 };

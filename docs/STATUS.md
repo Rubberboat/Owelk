@@ -44,6 +44,16 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-16): AI를 upstream(x-or-b) 그대로 (upstream/main 2d606ee)
+
+- 답을 만드는 C++(src/ai: AiService, AiProviders, AiContext, ChatGptAccount, Keychain)과 AI 화면(AiController, AiPanel, AiRuns, AiTab, ThreadsPanel, AiNotice, AiNames)을 upstream 것으로 바꿨습니다. 그래서 upstream처럼: 대기 질문과 Send now, 질문 다시 묻기·고치기·갈래 만들기, 첫 답으로 채팅 이름 짓기, 다음 질문 제안, 노트 제안 카드, 여러 논문 개요와 "논문마다 끝까지 읽기", 웹 검색, ChatGPT로 로그인(Settings › AI), 표 위를 끌 때 글자 굵어짐 고침, 패널과 탭이 같은 답을 함께 보여 줌(AiRuns), 채팅을 분할 칸으로 끌어다 놓기, 채팅 탭이 옆 논문을 따라감.
+- Threads는 upstream처럼 따로 여는 패널(View › Threads, ⇧⌘J)이고, 채팅을 담는 폴더입니다(논문마다 자기 폴더, 직접 만든 Thread, 수동 정렬).
+- 이 포크 것은 남김: 한국어 검색 번역(translateSearch), Paper Guide, Gloss 팝업(glossCacheKey), 답변 글꼴·양쪽 맞춤, 탭마다 패널 기억, 논문 이름 표시(P-표시와 읽은 논문 이름은 제목만).
+- 저장소: 스키마 21·22 추가. 이 포크의 Thread(ai_topics)는 같은 ID·이름의 폴더로, 논문 Thread에 넣은 채팅은 그 논문 폴더로, 논문을 따르던 채팅은 그 논문 폴더로, General은 폴더 없음으로 옮깁니다. 채팅·메시지는 그대로이고 ai_topics와 topic_id는 지우지 않습니다. 21 전에 백업을 만듭니다. 동기화 표도 ai_topics → ai_folders.
+- 아이콘 글꼴에 threads, sort 두 글자 추가(upstream의 lucide.ttf에서).
+- 가져오지 않은 것: Gloss의 단어장(saveWord), 상태 표시줄의 링크 주소 표시(LinkReporter는 넣었으나 표시는 없음), iPad 전용 부분, 한글 표기 번역, upstream의 설정 재구성.
+- 검증: store_and_pdf 66, ai_providers 28(upstream 테스트 + 이 포크의 gloss·guide), tst_threads 4(새로 씀: 폴더 이동, 수동 정렬), tst_aitab 7, tst_aitabs_workspace 5, tst_tree 19, tst_pet 46. 이 환경에서 Main 전체를 띄우는 tst_ai는 WebEngine 때문에 돌지 않아 upstream의 tst_ai는 가져오지 않았습니다. 실제 화면은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-12): 답변 글꼴·양쪽 맞춤 (워드처럼 고르기)
 
 - Settings › AI › Answer text에 Typeface(이 컴퓨터의 모든 글꼴, 목록에서 첫 글자를 치면 이동; 기본 System), Justify(양쪽 맞춤)를 추가하고 글자 크기 범위를 앱 글자 -3 ~ +12로 넓혔습니다. 답변·질문 말풍선·미리보기에 적용됩니다. Times New Roman처럼 한글이 없는 글꼴은 한글만 시스템 글꼴로 그려집니다.

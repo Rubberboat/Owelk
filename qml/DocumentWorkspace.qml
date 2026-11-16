@@ -20,6 +20,10 @@ Flickable {
     property var dropTarget: null
     // The dragged tab's title (for the tab that follows the pointer).
     property string dragTitle: ""
+    // A conversation dragged in from the AI panel ({threadId}), not a tab yet: see dragChat.
+    property var incoming: null
+    // Home, shown instead of the tabs: a conversation dropped there opens in a new tab.
+    property Item homeArea: null
     // Holding a dragged tab over the middle of another tab for a moment makes a group of the two.
     property string joinCandidate: ""
     property bool joinReady: false
@@ -152,7 +156,10 @@ Flickable {
         if (Math.abs(x - contentX) < 1 && Math.abs(y - contentY) < 1) return
         revealX.to = x; revealY.to = y; reveal.restart()
     }
-    onActiveGroupChanged: Qt.callLater(function() { root.revealGroup(root.activeGroup) })
+    onActiveGroupChanged: {
+        groupOrder = [activeGroup].concat(groupOrder.filter(function(g) { return g !== activeGroup })).slice(0, 32)
+        Qt.callLater(function() { root.revealGroup(root.activeGroup) })
+    }
     ParallelAnimation {
         id: reveal
         NumberAnimation { id: revealX; target: root; property: "contentX"; duration: 180; easing.type: Easing.OutCubic }
@@ -381,6 +388,14 @@ Flickable {
     // An AI conversation in a tab of its own (once: an existing tab anywhere is focused instead). It shows the same
     // answers and waiting questions as the AI panel when that has it open too (AiRuns).
     property var aiRuns: null
+    function aiTabOf(threadId) {
+        const list = Tree.leaves(tree)
+        for (let i = 0; i < list.length; ++i) {
+            const t = list[i].tabs.find(function(t) { return t.kind === "ai" && t.threadId === threadId })
+            if (t) return t
+        }
+        return null
+    }
     function openAiThread(threadId, forceNew) {
         const saved = researchStore.aiThread(threadId)
         if (!saved.id) return false
@@ -398,6 +413,45 @@ Flickable {
         g.activeTab = t.id; activeGroup = g.id
         sync(); changed(); opened()
         return true
+    }
+    // The strips by when they were last in front, latest first.
+    property var groupOrder: []
+    function showsPaper(view) {
+        return !!view && !view.isHome && !view.isWeb && !view.isLibrary && !view.isNote && !view.isAi && view.reader.source.toString().length > 0
+    }
+    // The paper a chat tab in strip `id` goes with ("This Paper"): the one in front of another strip, the latest of them.
+    function paperBeside(id) {
+        const r = revision, order = groupOrder
+        let found = null, rank = Infinity
+        for (let i = 0; i < groups.count; ++i) {
+            const view = groups.itemAt(i)
+            if (!view || view.groupId === id || !showsPaper(view)) continue
+            const at = order.indexOf(view.groupId), k = at < 0 ? order.length + i : at
+            if (k < rank) { rank = k; found = view.reader }
+        }
+        return found
+    }
+    // A chat tab in front with this paper beside it, the latest in front of them.
+    function chatBeside(reader) {
+        let found = null, rank = Infinity
+        for (let i = 0; i < groups.count; ++i) {
+            const view = groups.itemAt(i)
+            if (!view || !view.isAi || !view.aiTab || view.aiTab.controller.reader !== reader) continue
+            const at = groupOrder.indexOf(view.groupId), k = at < 0 ? groupOrder.length + i : at
+            if (k < rank) { rank = k; found = view.aiTab }
+        }
+        return found
+    }
+    // The conversation (AI panel or chat tab) that asked a paper for a region (AiController.captureRegion).
+    property var capturingFor: null
+    // What a paper sends to the AI. A region goes back to the conversation that asked for it; anything else the
+    // paper attaches (a selection, a figure) goes to a chat tab beside it; the rest, and without such a tab, to
+    // the AI panel.
+    function readerAsked(spec, reader) {
+        if (spec.captured && capturingFor) { const asker = capturingFor; capturingFor = null; asker.begin(spec); return }
+        const tab = spec.attach ? chatBeside(reader) : null
+        if (tab) { activateGroup(tab.groupId); tab.controller.begin(spec); return }
+        aiRequested(spec)
     }
     // A chat in front of one of the strips (its answer then needs no "ready" card).
     function aiTabShown(threadId) {
@@ -846,7 +900,9 @@ Flickable {
     function dragTab(id, x, y) {
         draggedTab = id; dropTarget = null; dragPointer = Qt.point(x, y)
         for (let h = 0; h < dropHandlers.length; ++h) {
-            const claimed = dropHandlers[h].claimDrop(id, x, y)
+            let claimed = dropHandlers[h].claimDrop(id, x, y)
+            // A conversation coming in is placed among tabs, never grouped with one or filed.
+            if (claimed && incoming) claimed = claimed.handler ? null : Object.assign({}, claimed, {over: ""})
             if (claimed) { setDropTarget(claimed); return }
         }
         const local = mapFromItem(null, x, y)
@@ -856,7 +912,7 @@ Flickable {
             if (p.x < 0 || p.y < 0 || p.x > view.width || p.y > view.height) continue
             let edge = "center", at = undefined, over = ""
             const owner = Tree.owner(tree, id)
-            if (p.y < view.stripHeight) { const info = view.dropInfo(p.x, id); at = info.index; over = info.over }
+            if (p.y < view.stripHeight) { const info = view.dropInfo(p.x, id); at = info.index; over = incoming ? "" : info.over }
             else if (p.x < view.width * .22) edge = "left"
             else if (p.x > view.width * .78) edge = "right"
             else if (p.y < view.height * .25) edge = "top"
@@ -870,13 +926,50 @@ Flickable {
         }
     }
     function finishDrag(cancelled) {
-        const id = draggedTab, target = dropTarget
-        draggedTab = ""; dropTarget = null; dragPointer = null; dragTitle = ""
+        const id = draggedTab, target = dropTarget, chat = incoming
+        draggedTab = ""; dropTarget = null; dragPointer = null; dragTitle = ""; incoming = null
         joinTimer.stop(); joinCandidate = ""; joinReady = false
         if (cancelled || !target) return
-        if (target.handler) Qt.callLater(function() { target.handler.dropTab(id, target) })
+        if (chat) Qt.callLater(function() { root.placeChat(chat.threadId, target) })
+        else if (target.handler) Qt.callLater(function() { target.handler.dropTab(id, target) })
         else if (target.join) Qt.callLater(function() { root.joinTabs(id, target.join) })
         else Qt.callLater(function() { root.moveTab(id, target.group, target.edge, target.index) })
+    }
+    // A conversation dragged from the AI panel (x, y in the window): it goes where a dragged tab would (a split
+    // beside a strip, or among its tabs) and opens there in a chat tab; over Home, in a new tab. One already in a
+    // tab moves that tab. Ended by finishDrag.
+    function dragChat(threadId, title, x, y) {
+        if (!enabled) return
+        dragTitle = title
+        if (!visible) {
+            incoming = {threadId: threadId}; draggedTab = "incoming"; dragPointer = Qt.point(x, y)
+            const p = homeArea && homeArea.visible ? homeArea.mapFromItem(null, x, y) : Qt.point(-1, -1)
+            dropTarget = p.x >= 0 && p.y >= 0 && p.x <= homeArea.width && p.y <= homeArea.height ? {home: true} : null
+            return
+        }
+        const open = aiTabOf(threadId)
+        incoming = open ? null : {threadId: threadId}
+        dragTab(open ? open.id : "incoming", x, y)
+    }
+    function placeChat(threadId, target) {
+        if (target.home) { openAiThread(threadId, true); return }
+        // Opened in a tab meanwhile: that tab goes there.
+        const open = aiTabOf(threadId)
+        if (open) { moveTab(open.id, target.group, target.edge, target.index); return }
+        const g = Tree.find(tree, target.group), saved = researchStore.aiThread(threadId)
+        if (!g || g.kind !== "group" || !saved.id) return
+        prepare()
+        const t = Tree.aiTab(threadId, saved.title)
+        if (target.edge === "center") {
+            const at = target.index === undefined ? g.tabs.length : target.index
+            g.tabs.splice(Math.max(0, Math.min(g.tabs.length, at)), 0, t)
+            Tree.keepGroupsTogether(g, t.id)
+            g.activeTab = t.id; activeGroup = g.id
+        } else {
+            const added = Tree.group([t])
+            tree = Tree.split(tree, g.id, added, target.edge); activeGroup = added.id
+        }
+        sync(); changed(); opened()
     }
     // The dragged tab follows the pointer, above everything.
     Rectangle {

@@ -226,6 +226,10 @@ public:
     Q_INVOKABLE QString createNote(const QString &title = QString(), const QString &body = QString());
     Q_INVOKABLE QVariantMap note(const QString &id) const;
     Q_INVOKABLE bool saveNote(const QString &id, const QString &title, const QString &body);
+    // A note rewritten as a whole (an AI proposal the reader applied, or its undo). An editor showing it
+    // saves its own typing first (noteReplacing), so what is replaced is current. Answers the title and
+    // body it had, for Undo; empty when the note is gone.
+    Q_INVOKABLE QVariantMap replaceNote(const QString &id, const QString &title, const QString &body);
     Q_INVOKABLE QVariantList notes(bool trashed = false) const;
     Q_INVOKABLE bool deleteNote(const QString &id);
     Q_INVOKABLE bool restoreNote(const QString &id);
@@ -256,6 +260,16 @@ public:
     // each as {n, documentId, source, title, year, page (0-based), excerpt}.
     // From a collection (its papers and those of its sub-collections, and these papers too), from these papers,
     // or (neither given) from the whole library.
+    // Every paper a question is about (these papers and a collection's, up to 40), each with its beginning and
+    // conclusion from the index, sharing about `characters`; left: how many more there were.
+    QVariantList paperOverviews(
+        const QString &collection, const QStringList &documents, int characters, int *left = nullptr);
+    // The papers a question is about that are in the Library, as (document, file): these papers first, then the
+    // collection's (with its subcollections).
+    QList<QPair<QString, QUrl>> askedPapers(const QString &collection, const QStringList &documents) const;
+    QStringList askedDocuments(const QString &collection, const QStringList &documents) const;
+    // How many papers a question about these sources and the collection is about (for Read each paper in full).
+    Q_INVOKABLE int askedPaperCount(const QString &collection, const QVariantList &sources);
     QVariantList libraryPassages(const QStringList &terms, int limit, const QString &collection = QString(),
         const QStringList &documents = QStringList());
     Q_INVOKABLE QVariantMap paperExcerpt(const QUrl &source, int opening = 5000, int closing = 2500);
@@ -304,28 +318,32 @@ public:
     // display (typed), context, model, provider.
     Q_INVOKABLE QString createAiThread(const QVariantMap &thread);
     Q_INVOKABLE bool appendAiMessage(const QString &threadId, const QVariantMap &message);
-    Q_INVOKABLE QVariantList aiThreads() const;
+    // Newest (last opened or answered) first, each with its paper (document, paper) and its folder ("" when
+    // unfiled). With words, only conversations whose title, questions or answers contain them. (The interface
+    // calls a conversation a chat and a folder of chats a Thread.)
+    Q_INVOKABLE QVariantList aiThreads(const QString &words = QString()) const;
+    // Folders of conversations: id, name (a paper's or collection's own folder shows its current name until
+    // renamed), paper (its source, for a paper's folder), createdAt, updatedAt.
+    Q_INVOKABLE QVariantList aiFolders() const;
+    Q_INVOKABLE QString createAiFolder(const QString &name);
+    Q_INVOKABLE bool renameAiFolder(const QString &id, const QString &name);
+    // The folder goes; its conversations stay, unfiled.
+    Q_INVOKABLE bool deleteAiFolder(const QString &id);
+    // Into a folder ("" takes them out of any); answers how many moved.
+    Q_INVOKABLE int moveAiThreads(const QStringList &ids, const QString &folderId);
+    // Threads › Manual: chat or Thread ID → its place (lower first); the places sync with the rest.
+    Q_INVOKABLE bool placeAiThreads(const QVariantMap &positions);
+    Q_INVOKABLE bool placeAiFolders(const QVariantMap &positions);
     // Conversations to the Trash (trashed true) or back (false), and deleted for good.
     Q_INVOKABLE int trashAiThreads(const QStringList &ids, bool trashed = true);
     Q_INVOKABLE int purgeAiThreads(const QStringList &ids);
     // A thread with its messages; trashed while it is in the Trash.
     Q_INVOKABLE QVariantMap aiThread(const QString &id) const;
     Q_INVOKABLE bool renameAiThread(const QString &id, const QString &title);
-    // The AI panel shows conversations ("chats", the threads above) in Threads: one per paper, made as
-    // its chats are ("paper:<document>"), General for chats about no paper ("general"), and Threads of
-    // the reader's own (their ids), which may hold chats about several papers. A chat moved into a
-    // Thread (any of these) keeps it; otherwise it follows its paper.
-    // [{key, kind (paper, general, custom), title, source (paper), chats, updatedAt}], newest first.
-    Q_INVOKABLE QVariantList aiTopics() const;
-    // The key of a paper's Thread ("general" for none).
-    Q_INVOKABLE QString aiTopicFor(const QUrl &source) const;
-    Q_INVOKABLE QString createAiTopic(const QString &title);
-    Q_INVOKABLE bool renameAiTopic(const QString &id, const QString &title);
-    // Its chats go back to their papers' Threads; none is deleted.
-    Q_INVOKABLE bool deleteAiTopic(const QString &id);
-    // Into any Thread (a key from aiTopics: one of one's own, General, a paper's), where they stay, or
-    // back to their papers' ("").
-    Q_INVOKABLE int moveAiThreads(const QStringList &ids, const QString &topicId);
+    // The message and every one after it go (a question asked again or edited replaces its turn).
+    Q_INVOKABLE bool truncateAiThread(const QString &id, const QString &fromMessageId);
+    // A new conversation with this one's turns up to and including the message, in the same Thread; its id.
+    Q_INVOKABLE QString forkAiThread(const QString &id, const QString &throughMessageId);
     Q_INVOKABLE bool appendNoteLink(const QString &noteId, const QString &kind, const QString &id);
     int documentsRevision() const { return m_documentsRevision; }
     Q_INVOKABLE bool sameSource(const QUrl &first, const QUrl &second) const { return first == second; }
@@ -416,6 +434,7 @@ signals:
     void documentsChanged();
     void settingsChanged();
     void notesChanged();
+    void noteReplacing(const QString &noteId);
     void noteAppended(const QString &noteId, const QString &markdown);
     void linksChanged();
     void relatedFound(int request, const QVariantList &papers, const QVariantList &notes);
@@ -534,16 +553,7 @@ private:
     int m_historyRevision = 0;
     QVariantMap annotationState(const QString &id) const;
     bool deleteAiThread(const QString &id);
-    // The Thread a chat shows in: the one it was put in when that still exists, else its paper's.
-    QSet<QString> aiTopicIds() const;
-    QString aiChatTopic(const QString &topicId, const QString &source, const QSet<QString> &topics,
-        QHash<QString, QString> *papers) const;
-    // A Thread's key: one of the reader's own (topics), General or a paper's.
-    static bool isAiTopicKey(const QString &key, const QSet<QString> &topics);
-    // What a chat about source keeps for the Thread key: "" when its paper puts it there anyway.
-    QString aiKeptTopic(const QString &key, const QString &source) const;
-    // The paper a paper's Thread is about (empty when it is gone).
-    QUrl aiTopicSource(const QString &key) const;
+    bool placeAi(const QString &table, const QVariantMap &positions);
     void revealAnchor(const QVariantMap &anchor);
     bool applyAnnotationState(const QString &id, const QVariantMap &state);
     void recordAnnotation(const QString &id, const QVariantMap &before, const QString &label);

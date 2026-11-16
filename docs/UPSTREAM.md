@@ -32,6 +32,7 @@ Commits not listed below are undecided.
 | 777fc77 | 36d5607 | Add Desktop pet to Settings › Appearance: switch, size, break reminder |
 | 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
 | 1ac9db2, 8c4b564 | a424799 | Pet pictures trimmed to what they draw (upstream's keptPicture) and the background picture through the pages under the ink (upstream's PictureLayer); this fork adds the photo cut-out on macOS and the switch for the pages |
+| upstream/main 2d606ee (AI: src/ai, AiController, AiPanel, AiRuns, AiTab, ThreadsPanel, AiNotice, AiNames, ResearchStoreAi, askedPapers/paperOverviews/replaceNote, schema 17 and 22 as this fork's 21 and 22, LibrarySync ai_folders, ContextTap, LinkReporter, Theme.redrawText) | upstream AI | The AI taken whole (2026-11-16, docs/UPSTREAM_AI_PORT.md); this fork keeps translateSearch, the Paper Guide, its Gloss popup and its answer typeface |
 | 07ddd9e | readable answers | feat: readable AI answers (size, line spacing, a centred column in wide chat tabs, native glyphs), set in Settings › AI › Answer text; without its Back-to-the-question fix and translations |
 | a7ffbd0, 5828fca | AI chat tabs | feat: an AI chat opens in a tab of its own (Open in New Tab); the chat's own controller, without upstream's shared AiRuns, so the panel closes when a chat opens in a tab |
 
@@ -39,8 +40,6 @@ Commits not listed below are undecided.
 
 | Upstream | Why |
 |---|---|
-| c34a2fa | Send now builds on upstream's queued questions (74f317d), not ported. |
-| 93b0a3f | Fits the composer bar with upstream's web-search button (61d4d52), not ported. |
 | cfd387c, 23f15a4 | Settings categories and search: For You has a page of its own here (noted with 7048e9f). |
 | bb8b2a8 | Mouse Back/Forward: left out with the For You port (noted with 7048e9f). |
 | 959f08e (CI part) | Only its test change was taken (a5c53df). |

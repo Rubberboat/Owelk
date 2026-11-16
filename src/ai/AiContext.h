@@ -11,9 +11,13 @@ struct AiMaterials {
     QString pageText; // The current page.
     QString paperText; // Leading pages of the paper (for "Ask about paper").
     QString libraryText; // Passages from several papers, each marked [n] (for "Ask your library").
+    QString overviewText; // Each paper asked about: its beginning and conclusion, marked [n] like the passages.
     // Several papers in paperText, each opened by "=== P2: Title ===": "P1: Title", "P2: Title"…
     QStringList paperMarkers;
-    QStringList notes;
+    // paperText holds notes made by reading each paper in full for the question (Read each paper in full).
+    bool readNotes = false;
+    // Notes the reader attached: their Markdown, with ids and titles so an answer can propose changes.
+    QStringList notes, noteIds, noteTitles;
     int pageNumber = 0; // 1-based; 0 when unknown.
     bool hasImage = false;
     // What attached images from a paper are: "Figure 3, page 5", "Equation (2), page 3".
@@ -21,6 +25,12 @@ struct AiMaterials {
     // How the reader wants things explained: "easy" (plain words and examples) or "brief"; and the
     // reader's own standing instructions (Settings → AI).
     QString level, instructions;
+    // The answer ends with questions the reader might ask next, in a <followups> block Owelk takes out.
+    bool followUps = false;
+    // A chat's first answer also names the chat, in a <chat_title> block Owelk takes out.
+    bool nameChat = false;
+    // The provider may search the web for this answer (AiRequest::webSearch).
+    bool webSearch = false;
 };
 
 struct AiPrompt {

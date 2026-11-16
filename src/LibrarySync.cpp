@@ -38,7 +38,7 @@ const QList<Table> &tables()
     static const QList<Table> list{{"documents", {"id"}}, {"tags", {"id"}}, {"collections", {"id"}}, {"notes", {"id"}},
         {"highlights", {"id"}}, {"recent_documents", {"document_id"}}, {"reading_positions", {"document_id"}},
         {"collection_documents", {"collection_id", "document_id"}}, {"document_tags", {"document_id", "tag_id"}},
-        {"links", {"from_kind", "from_id", "to_kind", "to_id"}}, {"ai_topics", {"id"}}, {"ai_threads", {"id"}},
+        {"links", {"from_kind", "from_id", "to_kind", "to_id"}}, {"ai_folders", {"id"}}, {"ai_threads", {"id"}},
         {"ai_messages", {"id"}}, {"ai_responses", {"id"}}, {"foryou_topics", {"id"}},
         {"foryou_follows", {"collection_id"}}, {"foryou_people", {"id"}}, {"foryou_entities", {"id"}},
         {"foryou_items", {"id"}}, {"foryou_meta", {"key"}}};
@@ -326,17 +326,25 @@ bool Pass::applyChange(const QJsonObject &change)
     auto row = change.value("r").toObject().toVariantMap();
     QVariantMap keyMap;
     for (int i = 0; i < keys.size(); ++i) keyMap.insert(keys[i], keyArray[i].toVariant());
+    // A paper's folder of AI chats is named after the paper's ID, which may be merged into another here.
+    const auto paperFolder = [this](const QVariant &value) {
+        const auto text = value.toString();
+        return text.startsWith("document:") ? QVariant("document:" + alias("document", text.mid(9))) : value;
+    };
     if (removal) {
         // A paper or tag merged into another one here: its removal is that merge, not a deletion.
         for (const auto &key : keys) {
             const auto kind = refersTo(table, key, keyMap);
             if (!kind.isEmpty() && alias(kind, keyMap[key].toString()) != keyMap[key].toString()) return true;
         }
+        if (table == "ai_folders" && paperFolder(keyMap["id"]) != keyMap["id"]) return true;
     } else {
         for (auto it = row.begin(); it != row.end(); ++it) {
             const auto kind = refersTo(table, it.key(), row);
             if (!kind.isEmpty()) it.value() = alias(kind, it.value().toString());
         }
+        if (table == "ai_folders" && row.contains("id")) row["id"] = paperFolder(row["id"]);
+        if (table == "ai_threads" && row.contains("folder_id")) row["folder_id"] = paperFolder(row["folder_id"]);
         for (const auto &key : keys) keyMap[key] = row.value(key);
     }
     QVariantList keyValues;

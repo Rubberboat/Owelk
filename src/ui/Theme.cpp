@@ -9,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStyleHints>
+#include <QTextDocument>
+#include <QTextFrame>
 
 namespace {
 struct Named {
@@ -402,4 +404,15 @@ QVariantList Theme::annotationInks() const
 QString Theme::defaultInk() const
 {
     return inks[0].id;
+}
+
+void Theme::redrawText(QObject *textEdit) const
+{
+    if (!textEdit) return;
+    // A table is a frame of its own in the TextEdit's document (its child); a document not found is drawn whole too.
+    const auto document = textEdit->findChild<QTextDocument *>(QString(), Qt::FindDirectChildrenOnly);
+    if (document && document->rootFrame()->childFrames().isEmpty()) return;
+    // QQuickTextEdit's own whole drawing, as after a change of color: a private slot, so asked for by name.
+    if (textEdit->metaObject()->indexOfMethod("updateWholeDocument()") >= 0)
+        QMetaObject::invokeMethod(textEdit, "updateWholeDocument");
 }

@@ -5,273 +5,31 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Native
 import "Platform.js" as Platform
 
-// Dock panel for the AI: saved threads, the open conversation, and the composer with the model menu.
+// Dock panel for the AI: the open chat and the composer with the model menu. Saved chats are in the
+// Threads panel (ThreadsPanel.qml), which the button at the top opens.
 Item {
     id: root
     objectName: "aiPanel"
     property var controller: null
     readonly property var c: controller
-    readonly property bool showingThreads: !inTab && (!c || !c.conversationOpen)
-    // Threads chosen in the list (Cmd/Ctrl-click, Shift-click), and where a Shift range starts.
-    property var selectedThreads: []
-    property int selectionAnchor: -1
-    function toggleThread(id, index) {
-        selectedThreads = selectedThreads.indexOf(id) >= 0 ? selectedThreads.filter(function(t) { return t !== id }) : selectedThreads.concat([id])
-        selectionAnchor = index
-    }
-    function selectThreadRange(index) {
-        const from = selectionAnchor < 0 ? index : selectionAnchor
-        const rows = threadList.model.slice(Math.min(from, index), Math.max(from, index) + 1)
-        selectedThreads = rows.map(function(t) { return t.id })
-    }
-    function trashThreads(ids) {
-        if (!ids.length) return
-        if (ids.indexOf(c.threadId) >= 0) c.showThreads()
-        selectedThreads = []
-        emptying(function() { researchStore.trashAiThreads(ids) })
-    }
-    // One chat goes to the Trash at once; several (a selection) only after asking.
-    function askTrashThreads(ids) {
-        if (ids.length < 2) { trashThreads(ids); return }
-        trashChatsDialog.ids = ids.slice()
-        trashChatsDialog.open()
-    }
-    // Threads hold the chats: All Chats, one per paper (made as its chats are), General, and Threads of the
-    // reader's own, which may hold chats about several papers. Wide, the Threads stand in a column beside
-    // the chats (and the conversation); narrow, one list at a time.
-    readonly property bool wide: width >= 440
-    readonly property real topicWidth: Math.round(Math.min(200, Math.max(140, width * .3)))
-    // Wide, the column shows beside the list of chats and folds away while a chat is open; the header's
-    // sidebar button shows or hides it, and each place keeps that choice (ai.threadsOnList, ai.threadsInChat).
-    property bool threadsOnList: researchStore.setting("ai.threadsOnList", "1") === "1"
-    property bool threadsInChat: researchStore.setting("ai.threadsInChat", "0") === "1"
-    readonly property bool threadsShown: !inTab && wide && (showingThreads ? threadsOnList : threadsInChat)
-    function toggleThreadsColumn() {
-        if (showingThreads) {
-            threadsOnList = !threadsOnList
-            researchStore.setSetting("ai.threadsOnList", threadsOnList ? "1" : "0")
-        } else {
-            threadsInChat = !threadsInChat
-            researchStore.setSetting("ai.threadsInChat", threadsInChat ? "1" : "0")
-        }
-    }
-    property bool topicsOpen: false
-    property int topicRevision: 0
-    Connections { target: researchStore; function onAiThreadsChanged() { root.reviveHiddenPapers(); root.topicRevision++ } }
-    Connections { target: root.c; function onTopicKeyChanged() { root.topicsOpen = false } }
-    // The paper in front has its Thread at the top even before its first chat.
-    readonly property string readerTopic: c && c.reader && c.reader.source && c.reader.source.toString().length ? researchStore.aiTopicFor(c.reader.source) : ""
-    // A paper's Thread lasts while it has chats. One left empty (its chats deleted, moved or merged away)
-    // or deleted itself is gone for the paper in front too, until a new chat about the paper; kept across
-    // starts (ai.hiddenPaperThreads).
-    property var hiddenPapers: {
-        try {
-            const keys = JSON.parse(researchStore.setting("ai.hiddenPaperThreads", "") || "[]")
-            return Array.isArray(keys) ? keys : []
-        } catch (e) { return [] }
-    }
-    function setHiddenPapers(keys) {
-        hiddenPapers = keys.slice(-500)
-        researchStore.setSetting("ai.hiddenPaperThreads", hiddenPapers.length ? JSON.stringify(hiddenPapers) : "")
-    }
-    function hidePapers(keys) {
-        const add = keys.filter(function(k) { return k.indexOf("paper:") === 0 && root.hiddenPapers.indexOf(k) < 0 })
-        if (!add.length) return
-        setHiddenPapers(hiddenPapers.concat(add))
-        if (add.indexOf(c.topicKey) >= 0) c.chooseTopic("")
-    }
-    // Runs a change to the chats; papers' Threads it leaves empty go.
-    function emptying(change) {
-        const before = researchStore.aiTopics().filter(function(t) { return t.kind === "paper" }).map(function(t) { return t.key })
-        change()
-        const after = researchStore.aiTopics().map(function(t) { return t.key })
-        hidePapers(before.filter(function(k) { return after.indexOf(k) < 0 }))
-    }
-    readonly property var topics: {
-        const revision = topicRevision
-        const list = researchStore.aiTopics()
-        const rows = [{key: "", kind: "all", title: "All Chats", chats: list.reduce(function(n, t) { return n + t.chats }, 0)}]
-        if (readerTopic.length && hiddenPapers.indexOf(readerTopic) < 0 && !list.some(function(t) { return t.key === readerTopic }))
-            rows.push({key: readerTopic, kind: "paper", title: researchStore.displayName(c.reader.source), chats: 0})
-        return rows.concat(list)
-    }
-    // A paper's Thread with chats again (a new one, or back from the Trash) is no longer kept hidden.
-    function reviveHiddenPapers() {
-        if (!hiddenPapers.length) return
-        const live = researchStore.aiTopics().map(function(t) { return t.key })
-        const back = hiddenPapers.filter(function(k) { return live.indexOf(k) >= 0 })
-        if (back.length) setHiddenPapers(hiddenPapers.filter(function(k) { return back.indexOf(k) < 0 }))
-    }
-    // The Thread shown; General before its first chat; All Chats when the one chosen is not there (a
-    // paper's Thread that went).
-    readonly property var currentTopic: (c && topics.find(function(t) { return t.key === c.topicKey }))
-                                        || (c && c.topicKey === "general" ? {key: "general", kind: "general", title: "General", chats: 0} : topics[0])
-    // Where a question typed below the lists goes: the Thread shown; from All Chats, the paper in front's,
-    // else General.
-    readonly property string askKey: c ? c.topicKey || readerTopic || "general" : "general"
-    readonly property string askKind: askKey === "general" ? "general" : askKey.indexOf("paper:") === 0 ? "paper" : "custom"
-    function ask(text) {
-        if (!c || c.streaming) return false
-        return showingThreads ? c.askIn(askKey, text) : c.send(text)
-    }
-    // Threads a chat can move into, or a Thread can merge into: one's own first, then General, then papers.
-    // General is offered even while it holds no chats.
-    function otherTopics(key) {
-        const rank = function(t) { return t.kind === "custom" ? 0 : t.kind === "general" ? 1 : 2 }
-        const list = topics.filter(function(t) { return t.key.length > 0 && t.key !== key })
-        if (key !== "general" && !list.some(function(t) { return t.key === "general" }))
-            list.push({key: "general", kind: "general", title: "General", chats: 0})
-        return list.sort(function(a, b) { return rank(a) - rank(b) })
-    }
-    function topicChats(key) {
-        return researchStore.aiThreads().filter(function(t) { return t.topic === key }).map(function(t) { return t.id })
-    }
-    // A chat kept in a Thread its paper would not put it in.
-    function keptAside(chat) {
-        return !!chat && chat.topic !== undefined && chat.topic !== researchStore.aiTopicFor(chat.source || "")
-    }
-    function newChatIn(key) {
-        selectedThreads = []
-        c.chooseTopic(key)
-        c.startIn(key)
-        focusQuestion()
-    }
-    // Threads opened in the list to show their chats right under them.
-    property var expandedTopics: []
-    function toggleTopic(key) {
-        expandedTopics = expandedTopics.indexOf(key) >= 0 ? expandedTopics.filter(function(k) { return k !== key }) : expandedTopics.concat([key])
-    }
-    // A chat chosen under its Thread in the list: that Thread is shown behind it.
-    function openChatIn(key, id) {
-        selectedThreads = []
-        c.chooseTopic(key)
-        if (c.openThread(id, true)) topicsOpen = false
-    }
-    function chooseTopic(key) {
-        c.showThreads()
-        selectedThreads = []
-        c.chooseTopic(key)
-        topicsOpen = false
-    }
-    function moveChats(ids, key) {
-        if (!ids.length) return
-        emptying(function() { researchStore.moveAiThreads(ids, key) })
-        selectedThreads = []
-    }
-    // A name for a new Thread (the chats given move into it) or a new name for one.
-    function askTopicName(id, chats) {
-        topicDialog.topicId = id
-        topicDialog.chats = chats
-        topicField.text = id.length ? (topics.find(function(t) { return t.key === id }) || {}).title || "" : ""
-        topicDialog.open()
-    }
-    function saveTopic(id, name, chats) {
-        if (id.length) { researchStore.renameAiTopic(id, name); return }
-        const made = researchStore.createAiTopic(name)
-        if (!made.length) return
-        if (chats.length) researchStore.moveAiThreads(chats, made)
-        chooseTopic(made)
-    }
-    // Its chats go back to their papers' Threads.
-    function deleteTopic(key) {
-        if (c.topicKey === key) c.chooseTopic("")
-        researchStore.deleteAiTopic(key)
-    }
-    // One Thread into another: its chats move there and stay; a Thread of one's own then goes.
-    function mergeTopic(from, into) {
-        const ids = topicChats(from.key)
-        if (ids.length) researchStore.moveAiThreads(ids, into.key)
-        if (from.kind === "custom") researchStore.deleteAiTopic(from.key)
-        else hidePapers([from.key])
-        if (c.topicKey === from.key) c.chooseTopic(into.key)
-        researchStore.notify("Merged \u201c" + from.title + "\u201d into \u201c" + into.title + "\u201d.")
-    }
-    // A Thread without its chats: one's own goes and its chats go back to their papers' Threads (or General);
-    // a paper's goes and its chats move to General, where they stay.
-    function deleteTopicKeepingChats(row) {
-        if (row.kind === "custom") { deleteTopic(row.key); return }
-        if (row.kind !== "paper") return
-        const ids = topicChats(row.key)
-        if (c.topicKey === row.key) c.chooseTopic("general")
-        if (ids.length) researchStore.moveAiThreads(ids, "general")
-        hidePapers([row.key])
-    }
-    // A Thread with its chats: they go to the Trash in the Library, where they can be restored.
-    // A paper's Thread goes even with no chats (the paper in front's before its first).
-    function trashTopic(row) {
-        trashThreads(topicChats(row.key))
-        if (row.kind === "custom") deleteTopic(row.key)
-        else hidePapers([row.key])
-    }
-    // Deleting a Thread asks first: with its chats, or (one's own) leaving them to their papers.
-    function askDeleteTopic(row, keepChats) {
-        deleteTopicDialog.row = row
-        deleteTopicDialog.keepChats = keepChats
-        deleteTopicDialog.open()
-    }
-    function openTopicMenu(row, item, x, y) {
-        if (!row || !row.key) return
-        topicMenu.row = row
-        topicMenu.paper = row.kind === "paper" ? c.topicSource(row.key) : ""
-        topicMenu.place = paperPlace(topicMenu.paper)
-        topicMenu.popup(item, x, y)
-    }
-    function openChatMenu(ids, row, item, x, y) {
-        threadMenu.ids = ids
-        threadMenu.row = row
-        threadMenu.paper = ids.length === 1 && row.source ? row.source : ""
-        threadMenu.place = paperPlace(threadMenu.paper)
-        threadMenu.popup(item, x, y)
-    }
-    // The document area (Main.qml): a paper's tab brought to the front, or the paper opened again.
-    property var documents: null
-    // Where a paper's Thread (or a chat about one paper) can take the reader: "open" (its tab, wherever
-    // it is), "closed" (opened again), "missing" (its file is gone: Locate PDF…), or "" (no paper, or it
-    // is the one in front).
-    function paperPlace(source) {
-        if (!documents || !source || !source.toString().length) return ""
-        if (!researchStore.paperFileExists(source)) return "missing"
-        if (c.readerPaper.length && researchStore.sameSource(c.reader.source, source)) return ""
-        return documents.paperTab(source) ? "open" : "closed"
-    }
-    readonly property var placeLabels: ({open: "Go to Paper", closed: "Open Paper", missing: "Locate PDF\u2026"})
-    function goToPaper(source, place) {
-        if (place === "missing") researchStore.requestRelink(source)
-        else documents.showPaper(source)
-    }
-    // The header's menu: the Thread shown, or the open chat.
-    function openHeaderMenu(item, x, y) {
-        if (showingThreads) openTopicMenu(currentTopic, item, x, y)
-        else if (c.threadId.length) openChatMenu([c.threadId], c.thread, item, x, y)
-    }
-    // The chats being dragged onto a Thread. The drop moves them once the drag is over: the row that
-    // started it leaves the list then.
-    property var draggedChats: []
-    function startChatDrag(ids, title, scene) {
-        draggedChats = ids
-        dragProxy.label = title + (ids.length > 1 ? "  +" + (ids.length - 1) : "")
-        dragProxy.moveTo(scene)
-        dragProxy.dragging = true
-    }
-    function moveChatDrag(scene) { if (dragProxy.dragging) dragProxy.moveTo(scene) }
-    function finishChatDrag() {
-        if (!dragProxy.dragging) return
-        dragProxy.Drag.drop()
-        dragProxy.dragging = false
-        draggedChats = []
-    }
+    property bool threadsOpen: false
+    // In a chat tab: bound to its conversation, so no Threads toggle or New chat.
+    property bool inTab: false
+    signal threadsToggled()
     signal linkActivated(string link)
     signal settingsRequested()
-    // In a chat tab (AiTab): bound to its conversation, so no Threads, back button or New chat.
-    property bool inTab: false
     // The conversation in a tab of its own (Main.qml opens it and closes the panel).
     signal openInTabRequested(string threadId)
-    // Conversations moved to the Trash are in the Library's Trash, with papers and notes.
-    signal trashRequested()
     function focusQuestion() { question.forceActiveFocus() }
-    Connections { target: root.c; function onFocusRequested() { root.focusQuestion() } }
-    // Opened to ask about something just attached (or a new thread): the question box is ready.
-    Component.onCompleted: if (c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
+    Connections {
+        target: root.c
+        function onFocusRequested() { root.focusQuestion() }
+        function onDraftRequested(text) { question.text = text; question.cursorPosition = text.length }
+    }
+    // Opened to ask about something just attached (or a new thread): the question box is ready. Not on a touch
+    // screen, where it would raise the keyboard each time the panel comes back (an iPad turned upright); asking
+    // still focuses it (focusRequested).
+    Component.onCompleted: if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
     // The reader's turn: an accent bubble that hugs its text, with room on the left like a messenger.
     component Bubble: Rectangle {
         property alias text: bubbleText.text
@@ -288,7 +46,7 @@ Item {
             color: Theme.onAccent; font.pixelSize: Theme.answerSize - 1; font.family: Theme.answerFamily
             renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
             selectionColor: Theme.onAccent; selectedTextColor: Theme.accent
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: function(point) { root.openTextMenu(bubbleText, point.position) } }
+            ContextTap { onRequested: function(point) { root.openTextMenu(bubbleText, point.position) } }
         }
     }
     // An attachment: what goes with a question (× removes it) or went with an earlier one. Images show a
@@ -352,7 +110,7 @@ Item {
             objectName: "aiChipRemove"
             anchors.right: parent.right; anchors.rightMargin: 2; anchors.verticalCenter: parent.verticalCenter
             width: 18; height: 18; glyphSize: Theme.fontSmall
-            icon.name: "close"; description: "Remove"
+            icon.name: "close"; description: qsTr("Remove")
             onClicked: chipBox.removed()
         }
     }
@@ -362,21 +120,26 @@ Item {
         const flat = function(text) { const t = (text || "").replace(/\s+/g, " ").trim(); return t.slice(0, 60) + (t.length > 60 ? "…" : "") }
         const paper = root.c && root.c.thread.source && root.c.thread.source.toString().length ? researchStore.displayName(root.c.thread.source) : ""
         ;(context.attachments || []).forEach(function(kind) {
-            if (kind === "paper") list.push({kind: kind, label: "Paper" + (paper.length ? " · " + paper : "")})
-            else if (kind.indexOf("page ") === 0) list.push({kind: "page", label: "Page " + kind.slice(5) + " text"})
-            else if (kind === "selection") list.push({kind: kind, label: "Selection · " + flat(context.selection), detail: context.selection || ""})
-            else if (kind === "quote") list.push({kind: kind, label: "Quote · " + flat(context.quote), detail: context.quote || ""})
-            else if (kind === "papers") (context.papers || []).forEach(function(name) { list.push({kind: "paper", label: "Paper · " + name}) })
+            if (kind === "paper") list.push({kind: kind, label: qsTr("Paper") + (paper.length ? " · " + paper : "")})
+            else if (kind.indexOf("page ") === 0) list.push({kind: "page", label: qsTr("Page ") + kind.slice(5) + qsTr(" text")})
+            else if (kind === "selection") list.push({kind: kind, label: qsTr("Selection · ") + flat(context.selection), detail: context.selection || ""})
+            else if (kind === "quote") list.push({kind: kind, label: qsTr("Quote · ") + flat(context.quote), detail: context.quote || ""})
+            else if (kind === "papers") (context.papers || []).forEach(function(name) { list.push({kind: "paper", label: qsTr("Paper · ") + name}) })
+            else if (kind === "library" && context.readEach)
+                list.push({kind: kind, label: context.collectionName ? qsTr("Collection · ") + context.collectionName + qsTr(" · read in full")
+                                             : (context.searched || []).length + qsTr(" papers read in full")})
             else if (kind === "library")
-                list.push({kind: kind, label: context.collectionName ? "Collection · " + context.collectionName
-                                             : !context.wholeLibrary && (context.searched || []).length > 1 ? "Passages from " + context.searched.length + " papers"
-                                             : "Library passages"})
+                list.push({kind: kind, label: context.collectionName ? qsTr("Collection · ") + context.collectionName
+                                             : !context.wholeLibrary && (context.searched || []).length > 1 ? qsTr("Passages from ") + context.searched.length + qsTr(" papers")
+                                             : qsTr("Library passages")})
+            else if (kind === "notes") (context.notes || []).forEach(function(title) { list.push({kind: "note", label: qsTr("Note · ") + title}) })
             else if (kind === "image") {
                 const names = context.images || [], files = context.imageFiles || []
                 for (let i = 0; i < Math.max(1, names.length, files.length); ++i)
-                    list.push({kind: "image", label: names[i] || "Image", url: files[i] || ""})
+                    list.push({kind: "image", label: names[i] || qsTr("Image"), url: files[i] || ""})
             }
         })
+        if (context.webSearch) list.push({kind: "web", label: qsTr("Web search")})
         return list
     }
     // The model's reasoning summary above an answer. While it thinks: "Thinking · <latest step>" in a
@@ -394,14 +157,16 @@ Item {
             objectName: "aiThinkingNow"
             visible: fold.live
             Layout.fillWidth: true
-            text: fold.shown ? "Thinking · " + root.c.thinkingHeadline(fold.summary) : "Thinking…"
+            // The latest step: a status (a web search, papers being read) until new thinking comes.
+            text: root.c && root.c.progressText.length ? root.c.progressText
+                : fold.shown ? qsTr("Thinking · ") + root.c.thinkingHeadline(fold.summary) : qsTr("Thinking…")
             elide: Text.ElideRight; textFormat: Text.PlainText
             color: Theme.textSecondary; font.pixelSize: Theme.fontSmall
         }
         Label {
             objectName: "aiThoughtToggle"
             visible: !fold.live && fold.shown
-            text: "Thought for " + fold.seconds + "s " + (fold.expanded ? "\u2304" : "\u203a")
+            text: qsTr("Thought for ") + fold.seconds + qsTr("s ") + (fold.expanded ? "\u2304" : "\u203a")
             textFormat: Text.PlainText
             color: toggleHover.hovered ? Theme.text : Theme.textSecondary; font.pixelSize: Theme.fontSmall
             HoverHandler { id: toggleHover; cursorShape: Qt.PointingHandCursor }
@@ -421,18 +186,105 @@ Item {
             }
         }
     }
-    // An answer: Markdown as rich text that can be selected and copied; links open in Owelk.
+    // A note an answer proposes: its title, the start of it, and Apply (a note given to the AI) or Create
+    // (a new one). Nothing is written before that click; afterwards Open, and Undo for a rewritten note.
+    component NoteCard: Rectangle {
+        id: card
+        property var block: ({})
+        property int messageIndex: -1
+        property int blockIndex: 0
+        readonly property var applied: root.c ? root.c.appliedNotes[root.c.noteKey(messageIndex, blockIndex)] : undefined
+        property int notesRevision: 0
+        Connections { target: researchStore; function onNotesChanged() { card.notesRevision++ } }
+        readonly property var target: block.kind === "update" && block.id ? (notesRevision, researchStore.note(block.id)) : ({})
+        readonly property bool updates: !!target.id && !target.deleted
+        implicitHeight: cardColumn.implicitHeight + 20
+        radius: Theme.radius
+        color: Theme.raised
+        border.width: 1; border.color: Theme.separator
+        ColumnLayout {
+            id: cardColumn
+            x: 10; y: 10; width: parent.width - 20
+            spacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Icon { name: "note"; size: Theme.fontBody; color: Theme.icon }
+                // A rewritten note is named as it is now (the one that will change), with its new title after.
+                Label {
+                    objectName: "aiNoteTitle"
+                    Layout.fillWidth: true
+                    text: card.updates ? card.target.title + (card.block.title && card.block.title !== card.target.title ? " \u2192 " + card.block.title : "")
+                                       : card.block.title || qsTr("New note")
+                    elide: Text.ElideRight; textFormat: Text.PlainText
+                    font.weight: Font.DemiBold; color: Theme.text
+                }
+                Label {
+                    text: card.updates ? qsTr("Changes") : qsTr("New")
+                    font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: (card.block.body || "").replace(/[#*_`>]/g, "").replace(/\n{2,}/g, "\n").trim()
+                maximumLineCount: 4; elide: Text.ElideRight; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 4
+                Button {
+                    objectName: "aiNoteApply"
+                    visible: !card.applied
+                    highlighted: true
+                    implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                    text: card.updates ? qsTr("Apply to Note") : qsTr("Create Note")
+                    onClicked: root.c.applyNote(card.messageIndex, card.blockIndex)
+                }
+                Label {
+                    visible: !!card.applied
+                    text: card.applied && card.applied.created ? qsTr("Created") : qsTr("Applied")
+                    font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "aiNoteUndo"
+                    visible: !!card.applied && !!card.applied.before
+                    flat: true; implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                    text: qsTr("Undo")
+                    onClicked: root.c.undoNote(card.messageIndex, card.blockIndex)
+                }
+                Button {
+                    objectName: "aiNoteOpen"
+                    visible: !!card.applied || card.updates
+                    flat: true; implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                    text: qsTr("Open")
+                    onClicked: root.linkActivated("owelk://note/" + (card.applied ? card.applied.noteId : card.block.id))
+                }
+            }
+        }
+    }
+    // An answer: Markdown as rich text that can be selected and copied; links open in Owelk. Its size,
+    // spacing and drawing are the reader's (Settings › Appearance › Text).
     component AnswerText: TextEdit {
+        property string markdown
         readOnly: true; selectByMouse: true
         textFormat: TextEdit.RichText; wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-        // Size, spacing and drawing are the reader's (Settings › AI › Answer text).
+        text: markdown.length ? researchStore.markdownHtml(markdown, Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight) : ""
         renderType: Theme.answerNative ? TextEdit.NativeRendering : TextEdit.QtRendering
+        // This fork's typeface and justified lines (Settings › AI › Answer text).
         color: Theme.text; font.pixelSize: Theme.answerSize; font.family: Theme.answerFamily
         horizontalAlignment: Theme.answerJustify ? TextEdit.AlignJustify : TextEdit.AlignLeft
         selectionColor: Theme.mix(Theme.accent, Theme.field, .65); selectedTextColor: Theme.text
+        // A drag over an answer with a table would thicken the table's letters (Theme.redrawText): the whole answer
+        // is drawn whenever the TextEdit draws its selection again, which is on each of these.
+        onSelectedTextChanged: Theme.redrawText(this)
+        onCursorPositionChanged: Theme.redrawText(this)
         onLinkActivated: function(link) { root.linkActivated(link) }
         HoverHandler { cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }
-        TapHandler { acceptedButtons: Qt.RightButton; onTapped: function(point) { root.openTextMenu(parent, point.position) } }
+        LinkReporter { link: parent.hoveredLink }
+        ContextTap { onRequested: function(point) { root.openTextMenu(parent, point.position) } }
         Keys.onPressed: function(event) {
             if (event.matches(StandardKey.Copy) && selectedText.length) { researchStore.copyText(root.selectionText(this)); event.accepted = true }
         }
@@ -463,362 +315,132 @@ Item {
         property bool kept: false
         readonly property bool selected: target !== null && target.selectedText.length > 0
         onClosed: if (target) { target.persistentSelection = kept; if (selected) target.forceActiveFocus() }
-        MenuItem { objectName: "aiTextCopy"; text: "Copy"; enabled: textMenu.selected; onTriggered: researchStore.copyText(root.selectionText(textMenu.target)) }
+        MenuItem { objectName: "aiTextCopy"; text: qsTr("Copy"); enabled: textMenu.selected; onTriggered: researchStore.copyText(root.selectionText(textMenu.target)) }
         MenuItem {
-            objectName: "aiTextSelectAll"; text: "Select All"
+            objectName: "aiTextSelectAll"; text: qsTr("Select All")
             enabled: textMenu.target !== null && textMenu.target.length > 0
             onTriggered: textMenu.target.selectAll()
         }
         MenuSeparator {}
         MenuItem {
-            objectName: "aiTextAsk"; text: "Ask About This"; enabled: textMenu.selected
+            objectName: "aiTextAsk"; text: qsTr("Ask About This"); enabled: textMenu.selected
             onTriggered: { const target = textMenu.target; target.persistentSelection = textMenu.kept; root.quote(root.selectionText(target)) }
         }
     }
-    // The Threads: wide, a column on the left (unless folded); narrow, in place of the chats until one is chosen.
-    Item {
-        id: topicColumn
-        objectName: "aiTopics"
-        visible: root.threadsShown || (!root.wide && root.showingThreads && root.topicsOpen)
-        anchors.left: parent.left; anchors.top: parent.top
-        // Narrow, the question box stays below the Threads too.
-        anchors.bottom: root.wide ? parent.bottom : composerArea.top
-        width: root.wide ? root.topicWidth : parent.width
-        Rectangle { visible: root.wide; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.separator }
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 8
-            anchors.rightMargin: root.wide ? 7 : 8
-            spacing: 6
-            RowLayout {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                spacing: 2
-                Label {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: "Threads"
-                    elide: Text.ElideRight; textFormat: Text.PlainText
-                    font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: Theme.text
-                }
-                IconButton { objectName: "aiNewTopic"; icon.name: "add"; description: "New Thread"; onClicked: root.askTopicName("", []) }
-            }
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.separator }
-            ListView {
-                id: topicList
-                objectName: "aiTopicList"
-                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
-                clip: true
-                model: root.topics
-                ScrollBar.vertical: ScrollBar {}
-                // A Thread, and (opened with the arrow) its chats right under it: what is in it, at a glance.
-                delegate: Column {
-                    id: topicEntry
-                    required property var modelData
-                    required property int index
-                    readonly property bool here: topicRow.here
-                    readonly property bool highlighted: topicRow.highlighted
-                    readonly property bool expandable: modelData.key.length > 0 && modelData.chats > 0
-                    readonly property bool expanded: expandable && root.expandedTopics.indexOf(modelData.key) >= 0
-                    readonly property var chats: expanded ? (root.topicRevision, researchStore.aiThreads().filter(function(t) { return t.topic === topicEntry.modelData.key })) : []
-                    objectName: "aiTopic-" + index
-                    width: ListView.view.width
-                    ItemDelegate {
-                        id: topicRow
-                        readonly property var modelData: topicEntry.modelData
-                        readonly property bool here: modelData.key.length > 0 && modelData.key === root.readerTopic
-                        objectName: "aiTopicRow-" + topicEntry.index
-                        width: parent.width
-                        height: Theme.rowHeightTall
-                        leftPadding: 2
-                        // The Thread shown, and the one a dragged chat would go into.
-                        highlighted: root.currentTopic.key === modelData.key || chatDrop.containsDrag
-                        onClicked: root.chooseTopic(modelData.key)
-                        HoverHandler { id: topicHover }
-                        contentItem: RowLayout {
-                            spacing: 2
-                            // Opens the Thread in place, its chats listed under it.
-                            IconButton {
-                                objectName: "aiTopicExpand"
-                                Layout.preferredWidth: 18
-                                implicitWidth: 18; implicitHeight: 22; glyphSize: Theme.fontSmall
-                                opacity: topicEntry.expandable ? 1 : 0
-                                enabled: topicEntry.expandable
-                                icon.name: topicEntry.expanded ? "down" : "right"
-                                description: topicEntry.expanded ? "Hide its chats" : "Show its chats"
-                                onClicked: root.toggleTopic(topicEntry.modelData.key)
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                spacing: 1
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: topicRow.modelData.title
-                                    elide: Text.ElideRight; textFormat: Text.PlainText
-                                    color: topicRow.highlighted ? Theme.selectedText : Theme.text
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: (topicRow.here ? "This paper · " : "") + topicRow.modelData.chats + (topicRow.modelData.chats === 1 ? " chat" : " chats")
-                                    elide: Text.ElideRight; textFormat: Text.PlainText
-                                    color: Theme.textTertiary; font.pixelSize: Theme.fontCaption
-                                }
-                            }
-                            // The Thread's menu (also on right-click): new chat, rename, merge, delete.
-                            IconButton {
-                                id: topicMore
-                                objectName: "aiTopicMore"
-                                visible: topicRow.modelData.key.length > 0 && (topicHover.hovered || topicRow.highlighted)
-                                implicitWidth: 24; implicitHeight: 24; glyphSize: Theme.fontBody
-                                icon.name: "more"; description: "Thread actions"
-                                onClicked: root.openTopicMenu(topicRow.modelData, topicMore, 0, topicMore.height)
-                            }
-                        }
-                        // Chats dropped here move into this Thread and stay there.
-                        DropArea {
-                            id: chatDrop
-                            anchors.fill: parent
-                            keys: ["owelk-ai-chats"]
-                            enabled: topicRow.modelData.key.length > 0
-                            onDropped: function(drop) {
-                                const ids = root.draggedChats.slice(), key = topicRow.modelData.key
-                                drop.accept()
-                                Qt.callLater(function() { root.moveChats(ids, key) })
-                            }
-                        }
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            enabled: topicRow.modelData.key.length > 0
-                            onTapped: function(point) { root.openTopicMenu(topicRow.modelData, topicRow, point.position.x, point.position.y) }
-                        }
-                    }
-                    // Its chats, newest first: a click opens one (in its Thread), a right-click its menu.
-                    Repeater {
-                        model: topicEntry.chats
-                        delegate: ItemDelegate {
-                            id: chatEntry
-                            required property var modelData
-                            required property int index
-                            readonly property bool open: !root.showingThreads && !!root.c && root.c.threadId === modelData.id
-                            objectName: "aiTopicChat-" + index
-                            width: topicEntry.width
-                            height: Theme.rowHeight
-                            // Set in under its Thread's title, a faint line joining it to the Thread.
-                            leftPadding: 36
-                            highlighted: open
-                            Rectangle { x: 26; width: 1; height: parent.height; color: Theme.separator }
-                            onClicked: root.openChatIn(topicEntry.modelData.key, modelData.id)
-                            ToolTip.visible: hovered && chatTitle.truncated; ToolTip.delay: 500
-                            ToolTip.text: modelData.title
-                            contentItem: RowLayout {
-                                spacing: 6
-                                Label {
-                                    id: chatTitle
-                                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                                    text: chatEntry.modelData.title
-                                    elide: Text.ElideRight; textFormat: Text.PlainText
-                                    font.pixelSize: Theme.fontSmall
-                                    color: chatEntry.open ? Theme.selectedText : Theme.textSecondary
-                                }
-                                Label {
-                                    visible: !!root.c && root.c.answering.indexOf(chatEntry.modelData.id) >= 0
-                                    text: "\u2026"
-                                    font.pixelSize: Theme.fontSmall; color: Theme.textTertiary
-                                }
-                            }
-                            TapHandler {
-                                acceptedButtons: Qt.RightButton
-                                onTapped: function(point) { root.openChatMenu([chatEntry.modelData.id], chatEntry.modelData, chatEntry, point.position.x, point.position.y) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
     ColumnLayout {
-        anchors.top: parent.top; anchors.bottom: composerArea.top; anchors.right: parent.right
-        anchors.left: root.threadsShown ? topicColumn.right : parent.left
-        anchors.margins: 8; anchors.bottomMargin: 6
-        visible: root.wide || !topicColumn.visible
+        anchors.fill: parent
+        anchors.margins: 8
         spacing: 6
         RowLayout {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             spacing: 2
-            // Wide: the Threads column shown or folded away.
-            IconButton {
-                objectName: "aiThreadsColumnButton"
-                visible: root.wide && !root.inTab
-                icon.name: "sidebar"
-                checked: root.threadsShown
-                description: root.threadsShown ? "Hide Threads" : "Show Threads"
-                onClicked: root.toggleThreadsColumn()
-            }
-            // Narrow: from the chats back to the Threads.
-            IconButton {
-                objectName: "aiTopicsButton"
-                icon.name: "back"; description: "Threads"
-                visible: root.showingThreads && !root.wide
-                onClicked: { root.selectedThreads = []; root.topicsOpen = true }
-            }
             IconButton {
                 objectName: "aiThreadsButton"
-                icon.name: "back"; description: "Chats"
-                visible: !root.showingThreads && !root.inTab
-                onClicked: root.c.showThreads()
+                visible: !root.inTab
+                icon.name: "threads"; description: root.threadsOpen ? qsTr("Hide Threads") : qsTr("Show Threads")
+                tint: root.threadsOpen ? Theme.accent : Theme.icon
+                onClicked: root.threadsToggled()
             }
+            // A click on the title renames the chat in place (Return or a click elsewhere keeps it, Escape
+            // does not).
             Label {
-                id: headerTitle
+                id: threadTitle
                 objectName: "aiThreadTitle"
+                visible: !titleField.visible
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: root.showingThreads ? root.currentTopic.title : (root.c.thread.title || "New chat")
+                text: root.c && root.c.threadId.length ? (root.c.thread.title || qsTr("Chat")) : qsTr("New Chat")
                 elide: Text.ElideRight; textFormat: Text.PlainText
                 font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: Theme.text
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: function(point) { root.openHeaderMenu(headerTitle, point.position.x, point.position.y) }
+                Rectangle {
+                    z: -1
+                    visible: titleDrag.containsMouse && titleDrag.enabled
+                    x: -4; y: -2; width: Math.min(parent.width, parent.contentWidth) + 8; height: parent.height + 4
+                    radius: Theme.radiusSmall; color: Theme.hover
+                }
+                // Dragged into the document area, the conversation opens there in a tab of its own: beside a
+                // paper as a split, or among a strip's tabs, like a dragged tab.
+                MouseArea {
+                    id: titleDrag
+                    objectName: "aiTitleDrag"
+                    anchors.fill: parent
+                    enabled: !!root.c && root.c.threadId.length > 0
+                    readonly property bool canDrag: !root.inTab && !!root.c && !!root.c.workspace
+                    hoverEnabled: true
+                    preventStealing: true
+                    property point start
+                    property bool moving: false
+                    function follow(mouse) {
+                        if (!canDrag) return
+                        const p = mapToItem(null, mouse.x, mouse.y)
+                        if (!moving && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) > 8) moving = true
+                        if (moving) root.c.workspace.dragChat(root.c.threadId, parent.text, p.x, p.y)
+                    }
+                    onPressed: function(mouse) { start = mapToItem(null, mouse.x, mouse.y); moving = false }
+                    onPositionChanged: function(mouse) { if (pressed) follow(mouse) }
+                    onReleased: function(mouse) {
+                        follow(mouse)
+                        if (moving) root.c.workspace.finishDrag(false)
+                        else titleField.begin()
+                        moving = false
+                    }
+                    onCanceled: { if (moving) root.c.workspace.finishDrag(true); moving = false }
                 }
             }
+            TextField {
+                id: titleField
+                objectName: "aiThreadTitleField"
+                visible: false
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                implicitHeight: Theme.controlHeightSmall
+                font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold
+                function begin() {
+                    text = root.c.thread.title || ""
+                    visible = true
+                    selectAll(); forceActiveFocus()
+                }
+                function finish(keep) {
+                    if (!visible) return
+                    visible = false
+                    if (keep && root.c && root.c.threadId.length && text.trim().length && text.trim() !== (root.c.thread.title || ""))
+                        root.c.renameThread(root.c.threadId, text)
+                }
+                onAccepted: finish(true)
+                onActiveFocusChanged: if (!activeFocus) finish(true)
+                Keys.onShortcutOverride: function(event) { if (event.key === Qt.Key_Escape) event.accepted = true }
+                Keys.onEscapePressed: finish(false)
+                // Another conversation shown meanwhile: nothing is renamed.
+                Connections { target: root.c; function onThreadIdChanged() { titleField.finish(false) } }
+            }
+            // The tab shows the conversation from then on, so the panel closes rather than show it twice.
             IconButton {
                 objectName: "aiOpenInTab"
-                visible: !root.inTab && !root.showingThreads && !!root.c && root.c.threadId.length > 0
-                icon.name: "external"; description: "Open in New Tab"
+                visible: !root.inTab && !!root.c && root.c.threadId.length > 0
+                icon.name: "external"; description: qsTr("Open in New Tab")
                 onClicked: root.openInTabRequested(root.c.threadId)
             }
             IconButton {
-                objectName: "aiTrashButton"
-                visible: root.showingThreads
-                icon.name: "trash"; description: "Trash (in the Library)"
-                onClicked: root.trashRequested()
+                objectName: "aiSaveChat"
+                visible: !!root.c && root.c.threadId.length > 0 && root.c.messages.length > 1
+                icon.name: "note"; description: qsTr("Save chat as note")
+                onClicked: root.c.saveChatAsNote()
             }
-            // A new chat in the Thread shown (from All Chats: the paper in front's, else General).
-            IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: "New chat"; onClicked: { root.c.startIn(root.askKey); root.focusQuestion() } }
-            // The Thread's menu, or the open chat's.
-            IconButton {
-                id: headerMore
-                objectName: "aiMoreButton"
-                visible: root.showingThreads ? root.currentTopic.key.length > 0 : !!root.c && root.c.threadId.length > 0
-                icon.name: "more"; description: root.showingThreads ? "Thread actions" : "Chat actions"
-                onClicked: root.openHeaderMenu(headerMore, 0, headerMore.height)
-            }
+            IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: qsTr("New chat"); onClicked: { root.c.newThread(); root.focusQuestion() } }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.separator }
-        // The Thread's chats, newest first. Click opens; Cmd/Ctrl-click and Shift-click select
-        // several; Delete or the right-click menu moves them to the Trash; dragged onto a Thread of one's
-        // own (with the Threads shown), they move there.
-        ListView {
-            id: threadList
-            objectName: "aiThreadList"
-            Layout.minimumWidth: 0
-            visible: root.showingThreads
-            Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true
-            spacing: 0
-            focus: visible
-            // Read again when threads change.
-            property int revision: 0
-            model: (revision, researchStore.aiThreads().filter(function(t) { return !root.currentTopic.key.length || t.topic === root.currentTopic.key }))
-            Connections {
-                target: researchStore
-                function onAiThreadsChanged() { threadList.revision++ }
-            }
-            onModelChanged: {
-                const ids = model.map(function(t) { return t.id })
-                root.selectedThreads = root.selectedThreads.filter(function(id) { return ids.indexOf(id) >= 0 })
-            }
-            Keys.onDeletePressed: if (root.selectedThreads.length) root.askTrashThreads(root.selectedThreads)
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Backspace && root.selectedThreads.length) { root.askTrashThreads(root.selectedThreads); event.accepted = true }
-            }
-            delegate: ItemDelegate {
-                id: row
-                required property var modelData
-                required property int index
-                readonly property bool chosen: root.selectedThreads.indexOf(modelData.id) >= 0
-                objectName: "aiThread-" + index
-                width: ListView.view.width
-                height: Theme.rowHeightTall
-                highlighted: chosen
-                separator: index < threadList.count - 1
-                onClicked: {
-                    threadList.forceActiveFocus()
-                    const mods = threadList.clickModifiers
-                    if (mods & (Qt.ControlModifier | Qt.MetaModifier)) root.toggleThread(row.modelData.id, row.index)
-                    else if (mods & Qt.ShiftModifier) root.selectThreadRange(row.index)
-                    else { root.selectedThreads = []; const id = row.modelData.id, controller = root.c; Qt.callLater(function() { controller.openThread(id, true) }) }
-                }
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    acceptedModifiers: Qt.KeyboardModifierMask
-                    // Only notes the keys held; the click itself goes to the row.
-                    onPressedChanged: if (pressed) threadList.clickModifiers = point.modifiers
-                }
-                DragHandler {
-                    id: chatDrag
-                    objectName: "aiChatDrag"
-                    target: null
-                    enabled: root.threadsShown
-                    onActiveChanged: {
-                        if (active) root.startChatDrag(row.chosen ? root.selectedThreads.slice() : [row.modelData.id], row.modelData.title, centroid.scenePosition)
-                        else root.finishChatDrag()
-                    }
-                    onCentroidChanged: if (active) root.moveChatDrag(centroid.scenePosition)
-                }
-                function openMenu(item, x, y) {
-                    if (!row.chosen) root.selectedThreads = [row.modelData.id]
-                    root.openChatMenu(root.selectedThreads.slice(), row.modelData, item, x, y)
-                }
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: function(point) { row.openMenu(row, point.position.x, point.position.y) }
-                }
-                HoverHandler { id: chatHover }
-                contentItem: RowLayout {
-                    spacing: 2
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        spacing: 1
-                        Label { Layout.fillWidth: true; text: row.modelData.title; elide: Text.ElideRight; textFormat: Text.PlainText; color: row.chosen ? Theme.selectedText : Theme.text }
-                        Label {
-                            Layout.fillWidth: true
-                            // "Answering…" while its answer is coming, also when another chat is shown.
-                            text: root.c && root.c.answering.indexOf(row.modelData.id) >= 0 ? "Answering…"
-                                  : Math.ceil(row.modelData.messages / 2) + (row.modelData.messages > 2 ? " turns" : " turn") + " · " + row.modelData.model
-                            elide: Text.ElideRight; textFormat: Text.PlainText; color: Theme.textTertiary; font.pixelSize: Theme.fontCaption
-                        }
-                    }
-                    IconButton {
-                        id: chatMore
-                        objectName: "aiChatMore"
-                        visible: chatHover.hovered
-                        implicitWidth: 24; implicitHeight: 24; glyphSize: Theme.fontBody
-                        icon.name: "more"; description: "Chat actions"
-                        onClicked: row.openMenu(chatMore, 0, chatMore.height)
-                    }
-                }
-            }
-            property int clickModifiers: 0
-            Label {
-                anchors.centerIn: parent
-                width: parent.width - 16
-                visible: threadList.count === 0
-                text: "Ask below to start a chat here, or ask about a selection, page or figure."
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; horizontalAlignment: Text.AlignHCenter
-                color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
-            }
-        }
         // A conversation opened from a note while it is in the Trash: readable, continued once restored.
         RowLayout {
             objectName: "aiTrashedBanner"
-            visible: !root.showingThreads && !!root.c && !!root.c.thread.trashed
+            visible: !!root.c && !!root.c.thread.trashed
             Layout.fillWidth: true
             Layout.leftMargin: 10; Layout.rightMargin: 6; Layout.topMargin: 6
             Label {
                 Layout.fillWidth: true
-                text: "This conversation is in the Trash."
+                text: qsTr("This conversation is in the Trash.")
                 wrapMode: Text.Wrap; font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
             }
             Button {
                 objectName: "aiRestoreThread"
-                text: "Restore"
+                text: qsTr("Restore")
                 implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
                 onClicked: root.c.restoreThread()
             }
@@ -829,160 +451,275 @@ Item {
             id: conversation
             objectName: "aiConversation"
             Layout.minimumWidth: 0
-            visible: !root.showingThreads
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
             spacing: 10
             acceptedButtons: Qt.NoButton
-            ScrollBar.vertical: ScrollBar { objectName: "aiConversationBar" }
-            // Every turn is made, not only those in sight: answers differ so much in length that the
-            // heights the view would guess for the rest kept changing as it moved, so going to the end
-            // moved it again (it never settled, and pulled the reader back down), and the bar jumped.
-            cacheBuffer: 100000
+            // Every turn is laid out, not only those on screen: a view guesses the height of turns it has not
+            // made, and a short question beside a long answer made that guess swing while the scroll bar was
+            // dragged, so the conversation jumped under the pointer. A conversation opens with its last screen;
+            // the turns above it are laid out a few at a time after that (layOut), and then all of them stay.
+            displayMarginBeginning: 1000000; displayMarginEnd: 1000000
+            property bool laidOut: true
+            ScrollBar.vertical: ScrollBar { objectName: "aiConversationScrollBar" }
+            // The turns, each as its JSON. reload() keeps the turns that did not change, so a question or an answer
+            // adds only its own turn and nothing else is laid out again. The view stays where it was (at the end
+            // while following); another conversation opens at its end.
+            model: ListModel { id: turns }
+            property var shownTurns: []
+            property string shownThread: ""
+            function reload() {
+                const c = root.c
+                const other = !c || c.threadId !== shownThread || (count > 0 && c.messages.length === 0)
+                const wasFollowing = following || other, y = contentY
+                const list = (c ? c.messages : []).map(function(message) { return JSON.stringify(message) })
+                let same = 0
+                if (!other) while (same < list.length && same < shownTurns.length && list[same] === shownTurns[same]) ++same
+                settling = true
+                if (same === 0 && list.length) { laidOut = false; displayMarginBeginning = 0; displayMarginEnd = 0 }
+                if (turns.count > same) turns.remove(same, turns.count - same)
+                if (list.length > same) turns.append(list.slice(same).map(function(json) { return {json: json} }))
+                shownTurns = list
+                shownThread = c ? c.threadId : ""
+                forceLayout()
+                if (wasFollowing) positionViewAtEnd()
+                else contentY = Math.max(originY, Math.min(y, contentHeight + originY - height))
+                settling = false
+                following = wasFollowing
+                if (wasFollowing) Qt.callLater(toEnd)
+                if (!laidOut && !resized.running) layOut.restart()
+            }
+            // A narrower or wider chat wraps every turn again: while it changes only those on screen, and the
+            // others once it has stopped. The turns follow turnWidth, set here after the others are let go.
+            property real turnWidth: 0
+            function resizing() {
+                if (count && laidOut) {
+                    laidOut = false
+                    settling = true
+                    displayMarginBeginning = 0; displayMarginEnd = 0
+                    forceLayout()
+                    settling = false
+                }
+                turnWidth = width
+                if (!count) return
+                layOut.stop()
+                resized.restart()
+            }
+            onWidthChanged: resizing()
+            Timer { id: resized; interval: 150; onTriggered: layOut.start() }
+            // About 8 ms of each frame: the margins grow a screen at a time until the first and the last turn are
+            // made; the turns already on screen stay where they are.
+            Timer {
+                id: layOut
+                interval: 16; repeat: true
+                onTriggered: {
+                    const view = conversation, started = Date.now(), step = Math.max(view.height, 400)
+                    if (view.width < 50) return
+                    while (Date.now() - started < 8) {
+                        if (view.count === 0 || (view.itemAtIndex(0) && view.itemAtIndex(view.count - 1))) {
+                            view.displayMarginBeginning = 1000000; view.displayMarginEnd = 1000000
+                            view.laidOut = true
+                            stop()
+                            return
+                        }
+                        view.displayMarginBeginning += step; view.displayMarginEnd += step
+                        view.forceLayout()
+                    }
+                }
+            }
+            Connections { target: root.c; function onMessagesChanged() { conversation.reload() } }
+            Component.onCompleted: { turnWidth = width; reload() }
             property bool following: true
             property bool settling: false
-            // A chat read again (an answer came in) keeps its place: the end while following, else where
-            // it was. Another chat opens at its latest turn.
-            property string shown: ""
-            function load() {
-                const id = root.c ? root.c.threadId : "", stay = following || id !== shown, at = contentY
-                settling = true
-                model = root.c ? root.c.messages : []
-                settling = false
-                shown = id
-                if (stay) Qt.callLater(toEnd)
-                else Qt.callLater(function() { conversation.settling = true; conversation.contentY = at; conversation.settling = false })
-            }
-            Connections { target: root.c; function onMessagesChanged() { conversation.load() } }
-            Component.onCompleted: load()
             readonly property bool nearEnd: contentHeight <= height || contentY + height >= contentHeight + originY - 24
-            readonly property bool atEnd: Math.abs(contentY + height - contentHeight - originY) < 1
-            function toEnd() {
-                following = true
-                if (atEnd) return
-                settling = true; positionViewAtEnd(); settling = false
-            }
+            function toEnd() { following = true; settling = true; positionViewAtEnd(); settling = false }
             function follow() { if (following) Qt.callLater(toEnd) }
             // The question an answer replies to: the nearest user turn above it.
             function toQuestion(index) {
                 const list = root.c ? root.c.messages : []
                 let at = index
                 while (at > 0 && list[at].role !== "user") --at
-                following = false
+                // It stops following even when the question is on the last screen.
+                settling = true
                 positionViewAtIndex(at, ListView.Beginning)
+                settling = false
+                following = false
             }
             onContentYChanged: if (!settling) following = nearEnd
             onCountChanged: follow()
-            // Turns above are laid out after the view moves; it keeps to the end while following.
-            onContentHeightChanged: follow()
-            // The turns' column: in a wide chat (a chat tab), about 48 characters of answer wide and centred
-            // (Settings › AI › Answer text); the view itself stays full width, so it scrolls anywhere.
-            readonly property real column: Theme.answerWidth > 0 ? Math.min(width, Theme.answerWidth) : width
-            readonly property real inset: Math.round((width - column) / 2)
+            // The turns' column: in a wide chat, about 48 characters of answer wide and centred (Settings ›
+            // AI › Answer text); the view itself stays full width, so it scrolls anywhere.
+            readonly property real column: Theme.answerWidth > 0 ? Math.min(turnWidth, Theme.answerWidth) : turnWidth
+            readonly property real inset: (turnWidth - column) / 2
             delegate: Item {
                 id: turn
-                required property var modelData
+                required property string json
                 required property int index
-                width: ListView.view.width
-                height: message.implicitHeight
+                readonly property var modelData: JSON.parse(json)
+                width: conversation.turnWidth
+                height: message.height
                 ColumnLayout {
-                id: message
-                readonly property var modelData: turn.modelData
-                readonly property int index: turn.index
-                x: conversation.inset
-                width: conversation.column
-                spacing: 4
-                // What went with the question, above it.
-                Flow {
-                    readonly property var sent: message.modelData.role === "user" ? root.sentAttachments(message.modelData) : []
-                    objectName: "aiSent-" + message.index
-                    visible: sent.length > 0
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Math.min(40, conversation.column * 0.12)
-                    // Right-aligned like the question; filled from the right, so the list is reversed.
-                    layoutDirection: Qt.RightToLeft
+                    id: message
+                    readonly property var modelData: turn.modelData
+                    readonly property int index: turn.index
+                    // An answer's text and the notes it proposes.
+                    readonly property var parts: modelData.role === "assistant" && root.c ? root.c.noteBlocks(modelData.content) : ({text: "", notes: [], plain: ""})
+                    // The last question and its answer can be edited or asked again (AiController.canRedo).
+                    readonly property bool lastTurn: !!root.c && root.c.canRedo && index >= root.c.messages.length - 2
+                    x: conversation.inset
+                    width: conversation.column
                     spacing: 4
-                    Repeater {
-                        model: parent.sent.slice().reverse()
-                        delegate: AttachmentChip {
-                            required property int index
-                            objectName: "aiSentChip-" + message.index + "-" + index
-                        }
-                    }
-                }
-                Bubble {
-                    visible: message.modelData.role === "user"
-                    objectName: "aiQuestion-" + message.index
-                    text: message.modelData.display || ""
-                }
-                ThinkingFold {
-                    readonly property var context: message.modelData.context || ({})
-                    objectName: "aiThought-" + message.index
-                    Layout.fillWidth: true
-                    summary: message.modelData.role === "assistant" ? (context.thinking || "") : ""
-                    seconds: context.thinkingSeconds || 0
-                }
-                AnswerText {
-                    visible: message.modelData.role === "assistant"
-                    objectName: "aiMessage-" + message.index
-                    Layout.fillWidth: true
-                    text: visible ? researchStore.markdownHtml(message.modelData.content, Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight) : ""
-                }
-                Label {
-                    objectName: "aiCutOff-" + message.index
-                    readonly property var context: message.modelData.context || ({})
-                    // A question with no answer keeps why: stopped before any text, or what went wrong.
-                    visible: message.modelData.role === "assistant" && !!(context.cutOff || context.stopped || context.failed)
-                    text: context.failed ? "No answer: " + context.failed : context.stopped ? "Stopped." : "Stopped at the length limit."
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere; Layout.fillWidth: true
-                    textFormat: Text.PlainText; color: context.failed ? Theme.danger : Theme.textTertiary; font.pixelSize: Theme.fontSmall
-                }
-                RowLayout {
-                    visible: message.modelData.role === "assistant" && message.modelData.content.length > 0
-                    spacing: 0
-                    IconButton { icon.name: "copy"; description: "Copy answer"; glyphSize: Theme.fontBody; onClicked: researchStore.copyText(message.modelData.content) }
-                    // A new note, or one of the notes about this paper (a menu when there are some).
-                    IconButton {
-                        id: saveNoteButton
-                        objectName: "aiSaveNote-" + message.index
-                        icon.name: "note"; description: "Save as note"; glyphSize: Theme.fontBody
-                        onClicked: {
-                            const notes = root.c.paperNotes()
-                            if (!notes.length) { root.c.saveAsNote(message.index); return }
-                            saveNoteMenu.notes = notes
-                            saveNoteMenu.popup(saveNoteButton, 0, saveNoteButton.height)
-                        }
-                        Menu {
-                            id: saveNoteMenu
-                            objectName: "aiSaveNoteMenu"
-                            property var notes: []
-                            MenuItem { objectName: "aiSaveNewNote"; text: "New Note"; onTriggered: root.c.saveAsNote(message.index) }
-                            MenuSeparator {}
-                            Instantiator {
-                                model: saveNoteMenu.notes
-                                delegate: MenuItem {
-                                    required property var modelData
-                                    text: "Add to \u201c" + modelData.title + "\u201d"
-                                    onTriggered: root.c.saveAsNote(message.index, modelData.id)
-                                }
-                                onObjectAdded: function(index, item) { saveNoteMenu.insertItem(index + 2, item) }
-                                onObjectRemoved: function(index, item) { saveNoteMenu.removeItem(item) }
+                    HoverHandler { id: messageHover }
+                    // What went with the question, above it.
+                    Flow {
+                        readonly property var sent: message.modelData.role === "user" ? root.sentAttachments(message.modelData) : []
+                        objectName: "aiSent-" + message.index
+                        visible: sent.length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Math.min(40, conversation.column * 0.12)
+                        // Right-aligned like the question; filled from the right, so the list is reversed.
+                        layoutDirection: Qt.RightToLeft
+                        spacing: 4
+                        Repeater {
+                            model: parent.sent.slice().reverse()
+                            delegate: AttachmentChip {
+                                required property int index
+                                objectName: "aiSentChip-" + message.index + "-" + index
                             }
                         }
                     }
-                    IconButton {
-                        objectName: "aiToQuestion-" + message.index
-                        icon.name: "toQuestion"; description: "Back to the question"; glyphSize: Theme.fontBody
-                        onClicked: conversation.toQuestion(message.index)
+                    Bubble {
+                        visible: message.modelData.role === "user"
+                        objectName: "aiQuestion-" + message.index
+                        text: message.modelData.display || ""
+                        // Beside the last question while the pointer is on it.
+                        IconButton {
+                            objectName: "aiEditQuestion"
+                            visible: message.lastTurn && message.modelData.role === "user" && !root.c.editing.length && (messageHover.hovered || hovered)
+                            anchors.right: parent.left; anchors.rightMargin: 2; anchors.verticalCenter: parent.verticalCenter
+                            implicitWidth: 24; implicitHeight: 24; glyphSize: Theme.fontBody
+                            icon.name: "edit"; description: qsTr("Edit question")
+                            onClicked: root.c.editLast()
+                        }
+                    }
+                    ThinkingFold {
+                        readonly property var context: message.modelData.context || ({})
+                        objectName: "aiThought-" + message.index
+                        Layout.fillWidth: true
+                        summary: message.modelData.role === "assistant" ? (context.thinking || "") : ""
+                        seconds: context.thinkingSeconds || 0
+                    }
+                    AnswerText {
+                        visible: message.modelData.role === "assistant" && message.parts.text.length > 0
+                        objectName: "aiMessage-" + message.index
+                        Layout.fillWidth: true
+                        markdown: visible ? message.parts.text : ""
+                    }
+                    Repeater {
+                        model: message.modelData.role === "assistant" ? message.parts.notes : []
+                        delegate: NoteCard {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            objectName: "aiNoteCard-" + message.index + "-" + index
+                            block: modelData
+                            messageIndex: message.index
+                            blockIndex: index
+                        }
+                    }
+                    Label {
+                        objectName: "aiCutOff-" + message.index
+                        readonly property var context: message.modelData.context || ({})
+                        visible: message.modelData.role === "assistant" && !!(context.cutOff || context.stopped || context.interrupted)
+                        text: context.closed ? (message.modelData.content.length ? qsTr("Owelk was closed before the answer finished.") : qsTr("Owelk was closed before the answer came."))
+                            : context.stopped ? qsTr("Stopped.") : context.interrupted ? qsTr("The connection ended before the answer did.") : qsTr("Stopped at the length limit.")
+                        textFormat: Text.PlainText; color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
+                    }
+                    // Nothing to copy or keep when Owelk closed before the answer came; the last can be asked again.
+                    RowLayout {
+                        readonly property bool written: (message.modelData.content || "").length > 0
+                        visible: message.modelData.role === "assistant" && (written || message.lastTurn)
+                        spacing: 0
+                        IconButton { visible: parent.written; icon.name: "copy"; description: qsTr("Copy answer"); glyphSize: Theme.fontBody; onClicked: researchStore.copyText(message.parts.plain) }
+                        // A new note, or one of the notes about this paper (a menu when there are some).
+                        IconButton {
+                            id: saveNoteButton
+                            objectName: "aiSaveNote-" + message.index
+                            visible: parent.written
+                            icon.name: "note"; description: qsTr("Save as note"); glyphSize: Theme.fontBody
+                            onClicked: {
+                                const notes = root.c.paperNotes()
+                                if (!notes.length) { root.c.saveAsNote(message.index); return }
+                                saveNoteMenu.notes = notes
+                                saveNoteMenu.popup(saveNoteButton, 0, saveNoteButton.height)
+                            }
+                            Menu {
+                                id: saveNoteMenu
+                                objectName: "aiSaveNoteMenu"
+                                property var notes: []
+                                MenuItem { objectName: "aiSaveNewNote"; text: qsTr("New Note"); onTriggered: root.c.saveAsNote(message.index) }
+                                MenuSeparator {}
+                                Instantiator {
+                                    model: saveNoteMenu.notes
+                                    delegate: MenuItem {
+                                        required property var modelData
+                                        text: qsTr("Add to \u201c") + modelData.title + "\u201d"
+                                        onTriggered: root.c.saveAsNote(message.index, modelData.id)
+                                    }
+                                    onObjectAdded: function(index, item) { saveNoteMenu.insertItem(index + 2, item) }
+                                    onObjectRemoved: function(index, item) { saveNoteMenu.removeItem(item) }
+                                }
+                            }
+                        }
+                        IconButton {
+                            objectName: "aiToQuestion-" + message.index
+                            visible: parent.written
+                            icon.name: "toQuestion"; description: qsTr("Back to the question"); glyphSize: Theme.fontBody
+                            onClicked: conversation.toQuestion(message.index)
+                        }
+                        IconButton {
+                            objectName: "aiAskAgain"
+                            visible: message.lastTurn
+                            icon.name: "reload"; description: qsTr("Ask again"); glyphSize: Theme.fontBody
+                            onClicked: root.c.askAgain()
+                        }
+                        // A new conversation with the turns up to here (in a chat tab, in a tab of its own).
+                        IconButton {
+                            objectName: "aiBranch-" + message.index
+                            visible: parent.written
+                            icon.name: "add"; description: qsTr("New chat from here"); glyphSize: Theme.fontBody
+                            onClicked: {
+                                const id = root.c.branchFrom(message.index)
+                                if (!id.length) return
+                                if (root.inTab && root.c.workspace) root.c.workspace.openAiThread(id, true)
+                                else root.c.openThread(id)
+                            }
+                        }
+                    }
+                    // Under the last answer: questions it suggests asking next; a click asks one.
+                    Flow {
+                        id: followUps
+                        objectName: "aiFollowUps"
+                        readonly property var questions: message.modelData.role === "assistant" && message.lastTurn && !root.c.editing.length
+                            ? (message.modelData.context || {}).followUps || [] : []
+                        visible: questions.length > 0
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: followUps.questions
+                            delegate: Chip {
+                                required property string modelData
+                                required property int index
+                                objectName: "aiFollowUp-" + index
+                                width: Math.min(implicitWidth, followUps.width)
+                                text: modelData
+                                onClicked: { const question = modelData; Qt.callLater(function() { root.c.send(question) }) }
+                            }
+                        }
                     }
                 }
             }
-            }
-            footer: Item {
-                width: conversation.width
-                height: foot.implicitHeight
-                ColumnLayout {
-                id: foot
+            footer: ColumnLayout {
                 x: conversation.inset
                 width: conversation.column
                 spacing: 4
@@ -1002,11 +739,72 @@ Item {
                     onSummaryChanged: conversation.follow()
                 }
                 AnswerText {
+                    id: liveAnswer
                     objectName: "aiAnswer"
-                    visible: root.c && root.c.answer.length > 0
+                    // The answer as drawn: while it streams, at most every 50 ms (each drawing converts the whole
+                    // answer so far to rich text and lays it out again); emptied at once for a new question.
+                    property string drawn: root.c ? root.c.answer : ""
+                    Timer { id: liveRedraw; interval: 50; onTriggered: liveAnswer.drawn = root.c ? root.c.answer : "" }
+                    Connections {
+                        target: root.c
+                        function onAnswerChanged() {
+                            if (!root.c.answer.length) { liveRedraw.stop(); liveAnswer.drawn = "" }
+                            else if (!liveRedraw.running) liveRedraw.start()
+                        }
+                    }
+                    readonly property var parts: root.c && drawn.length ? root.c.noteBlocks(drawn) : ({text: "", notes: [], preparing: false})
+                    visible: parts.text.length > 0
                     Layout.fillWidth: true
-                    text: root.c && root.c.answer.length ? researchStore.markdownHtml(root.c.answer, Theme.accent, Theme.text, Theme.answerSize, Theme.textTertiary, Theme.answerLineHeight) : ""
+                    markdown: visible ? parts.text : ""
                     onTextChanged: conversation.follow()
+                }
+                // Asked while the answer above was coming: each goes next, in order (× takes one back); Send now
+                // stops that answer and sends this one first. After a Stop or a failure they wait for Send.
+                Repeater {
+                    model: root.c ? root.c.queuedHere : []
+                    onCountChanged: conversation.follow()
+                    delegate: RowLayout {
+                        id: waiting
+                        required property var modelData
+                        required property int index
+                        objectName: "aiQueued-" + index
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        spacing: 4
+                        Item { Layout.fillWidth: true }
+                        Label {
+                            text: root.c && root.c.streaming ? qsTr("Next") : qsTr("Waiting")
+                            font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
+                        }
+                        Bubble {
+                            Layout.maximumWidth: conversation.column * .75
+                            text: waiting.modelData.question
+                            opacity: .7
+                        }
+                        Button {
+                            objectName: "aiQueuedSend-" + waiting.index
+                            readonly property bool now: root.c && root.c.streaming
+                            enabled: root.c && !root.c.sendingNow.length
+                            flat: true; font.pixelSize: Theme.fontSmall; implicitHeight: Theme.controlHeightSmall
+                            text: now ? qsTr("Send now") : qsTr("Send")
+                            ToolTip.visible: now && hovered; ToolTip.delay: 450
+                            ToolTip.text: qsTr("Stop the answer above and send this now")
+                            onClicked: root.c.sendNow(waiting.index)
+                        }
+                        IconButton {
+                            objectName: "aiQueuedRemove-" + waiting.index
+                            icon.name: "close"; glyphSize: Theme.fontSmall
+                            implicitWidth: 22; implicitHeight: 22
+                            description: qsTr("Do not ask this")
+                            onClicked: root.c.unqueue(waiting.index)
+                        }
+                    }
+                }
+                Label {
+                    objectName: "aiPreparingNote"
+                    visible: liveAnswer.parts.notes.length > 0 || liveAnswer.parts.preparing
+                    text: qsTr("Writing a note…")
+                    textFormat: Text.PlainText; color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
                 }
                 Label {
                     objectName: "aiError"
@@ -1020,17 +818,25 @@ Item {
                     objectName: "aiTranslateNext"
                     visible: root.c && root.c.canTranslateNext
                     Layout.topMargin: 4
-                    text: root.c ? "Translate Page " + (root.c.translatePage + 2) : ""
+                    text: root.c ? qsTr("Translate Page ") + (root.c.translatePage + 2) : ""
                     icon.name: "forward"
                     onClicked: root.c.translateNext()
                 }
                 Button {
                     objectName: "aiOpenSettings"
                     visible: root.c && root.c.error.indexOf("Settings") >= 0
-                    text: "Open Settings…"; implicitHeight: Theme.rowHeight - 2
+                    text: qsTr("Open Settings…"); implicitHeight: Theme.rowHeight - 2
                     onClicked: root.settingsRequested()
                 }
             }
+            Label {
+                objectName: "aiEmptyHint"
+                anchors.centerIn: parent
+                width: parent.width - 16
+                visible: conversation.count === 0 && !!root.c && !root.c.streaming && !root.c.pendingQuestion.length && !root.c.error.length
+                text: qsTr("Ask about the paper, or a selection, page or figure. Earlier chats are in Threads.")
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; horizontalAlignment: Text.AlignHCenter
+                color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
             }
             // Scrolled up while newer text sits below: one click back to the latest.
             IconButton {
@@ -1040,7 +846,7 @@ Item {
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 8
                 z: 2
                 visible: !conversation.nearEnd && conversation.count > 0
-                icon.name: "toLatest"; description: "Go to the latest"
+                icon.name: "toLatest"; description: qsTr("Go to the latest")
                 background: Rectangle {
                     implicitWidth: Theme.controlHeight; implicitHeight: Theme.controlHeight
                     radius: height / 2
@@ -1050,20 +856,32 @@ Item {
                 onClicked: conversation.toEnd()
             }
         }
-    }
-    // Below the chats and the conversation (narrow, below the Threads too): attachments, the question
-    // box and the composer bar. Asked from a list, the question starts a chat in that Thread.
-    ColumnLayout {
-        id: composerArea
-        objectName: "aiComposerArea"
-        anchors.bottom: parent.bottom; anchors.right: parent.right
-        anchors.left: root.threadsShown ? topicColumn.right : parent.left
-        anchors.margins: 8
-        spacing: 6
+        // An edited question: sent, it replaces the last turn.
+        RowLayout {
+            objectName: "aiEditing"
+            visible: !!root.c && root.c.editing.length > 0
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            Layout.leftMargin: conversation.inset; Layout.rightMargin: conversation.inset
+            spacing: 4
+            Icon { name: "edit"; size: Theme.fontSmall; color: Theme.textSecondary }
+            Label {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: qsTr("Editing the last question; sending replaces it and its answer.")
+                elide: Text.ElideRight; color: Theme.textSecondary; font.pixelSize: Theme.fontCaption
+            }
+            IconButton {
+                objectName: "aiCancelEdit"
+                implicitWidth: 22; implicitHeight: 22; glyphSize: Theme.fontSmall
+                icon.name: "close"; description: qsTr("Cancel editing")
+                onClicked: root.c.cancelEdit()
+            }
+        }
         // Attachments for the next turn; × removes one. Images show a thumbnail.
         Flow {
             id: attachmentRow
+            objectName: "aiAttachments"
             Layout.fillWidth: true; Layout.minimumWidth: 0
+            Layout.leftMargin: conversation.inset; Layout.rightMargin: conversation.inset
             spacing: 4
             visible: root.c && root.c.attachments.length > 0
             Repeater {
@@ -1074,6 +892,17 @@ Item {
                     removable: !modelData.fixed
                     onRemoved: { const kind = modelData.kind, at = modelData.index; Qt.callLater(function() { root.c.detach(kind, at) }) }
                 }
+            }
+            // Several papers or a collection: each read whole for the next question (a request per paper, then
+            // the answer from what each says) instead of an overview of each and passages.
+            Chip {
+                objectName: "aiReadEach"
+                visible: root.c && root.c.readEachOffered && root.c.readEachCount >= 2
+                enabled: root.c && root.c.readEachCount <= 8
+                checked: root.c && root.c.readsEach
+                text: enabled ? qsTr("Read each paper in full") : qsTr("Read each in full: up to 8 papers")
+                ToolTip.text: qsTr("One request per paper, then the answer from what each says. Slower, and uses more of your AI allowance.")
+                onClicked: root.c.setReadEach(!checked)
             }
         }
         // The question box grows with its text up to a limit, then scrolls (the scroll bar shows only
@@ -1086,6 +915,7 @@ Item {
             readonly property real limit: expanded ? Math.max(140, root.height * 0.5) : 140
             Layout.minimumWidth: 0
             Layout.fillWidth: true
+            Layout.leftMargin: conversation.inset; Layout.rightMargin: conversation.inset
             // Expanded, the box keeps its larger height (like Zed or ChatGPT) until collapsed or sent.
             Layout.preferredHeight: expanded ? limit : Math.min(limit, Math.max(56, question.implicitHeight))
             onTallChanged: if (!tall) expanded = false
@@ -1097,19 +927,22 @@ Item {
                 TextArea {
                     id: question
                     objectName: "aiQuestion"
-                    // A click elsewhere in the window takes the cursor out (Main.qml); the box, its attachments
-                    // and the bar under it (send, model, attach) keep it.
+                    // A click elsewhere in the window takes the cursor out (Main.qml); the box, its
+                    // attachments and the bar under it (send, model, attach) keep it.
                     property bool releaseFocusOnOutsidePress: true
                     property var keepFocusWithin: [composer, attachmentRow, bar]
-                    placeholderText: root.showingThreads ? (root.askKind === "paper" ? "Ask about the paper…" : root.askKind === "general" ? "Ask in General…" : "Ask in this Thread…")
-                                     : root.c && root.c.spec.scope === "library" ? (root.c.spec.collection ? "Ask this collection…" : "Ask your library…") : root.c && root.c.threadId.length ? "Ask a follow-up…" : "Ask about the paper…"
+                    placeholderText: root.c && root.c.spec.scope === "library" ? (root.c.spec.collection ? qsTr("Ask this collection…") : qsTr("Ask your library…")) : root.c && root.c.threadId.length ? qsTr("Ask a follow-up…") : qsTr("Ask about the paper…")
                     wrapMode: TextEdit.Wrap
-                    font.pixelSize: Theme.fontSmall
+                    font.pixelSize: Theme.answerSize - 1
                     rightPadding: composer.tall ? 28 : 8
-                    // Return sends, Shift+Return adds a line; pasting an image attaches it.
+                    // Typing with nothing open starts a chat about the paper in the reader (its chip shows).
+                    onActiveFocusChanged: if (activeFocus && root.c) root.c.ensureConversation()
+                    // Return sends (while an answer is coming, it waits to go next), Shift+Return adds a line; pasting
+                    // an image attaches it.
                     Keys.onPressed: function(event) {
                         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                            if (root.ask(text)) { text = ""; composer.expanded = false }
+                            Qt.inputMethod.commit() // the last Korean character may still be composing
+                            if (root.c.streaming ? root.c.queue(text) : root.c.send(text)) { text = ""; composer.expanded = false }
                             event.accepted = true
                         } else if (event.matches(StandardKey.Paste) && root.c.pasteImage()) {
                             event.accepted = true
@@ -1123,55 +956,64 @@ Item {
                 anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3
                 implicitWidth: 22; implicitHeight: 22; glyphSize: Theme.fontSmall
                 icon.name: composer.expanded ? "collapse" : "expand"
-                description: composer.expanded ? "Smaller question box" : "Larger question box"
+                description: composer.expanded ? qsTr("Smaller question box") : qsTr("Larger question box")
                 onClicked: { composer.expanded = !composer.expanded; question.forceActiveFocus() }
             }
         }
-        // Composer bar, one row: context, model, reasoning effort, fast mode, Send. When the panel is
-        // narrow the model name is shortened first; every control stays visible.
+        // Composer bar, one row: context, model, reasoning effort, fast mode, web search, Send. When the panel
+        // is narrow the model name is shortened first, then the gaps, then every control is a little narrower;
+        // every control stays visible.
         RowLayout {
             id: bar
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            spacing: width < Theme.fontBody * 16 ? 2 : 4
+            Layout.leftMargin: conversation.inset; Layout.rightMargin: conversation.inset
+            readonly property int controls: 3 + (effortButton.visible ? 1 : 0) + (fastButton.visible ? 1 : 0) + (webSearchButton.visible ? 1 : 0)
+            // Its width from the column around it, which is set before the bar's own (no second layout pass).
+            readonly property real room: parent.width - conversation.inset * 2
+            readonly property real controlWidth: Math.min(Theme.iconButton, Math.floor(room / controls))
+            // A gap after each control (the last before the space that pushes Send to the right).
+            spacing: Math.max(0, Math.min(room < Theme.fontBody * 16 ? 2 : 4, Math.floor((room - controls * Theme.iconButton) / controls)))
             IconButton {
                 id: attachButton
                 objectName: "aiAttachButton"
+                Layout.maximumWidth: bar.controlWidth
                 icon.name: "attach"
-                description: "Add context"
+                description: qsTr("Add context")
                 onClicked: attachMenu.popup(attachButton, 0, -attachMenu.implicitHeight)
                 Menu {
                     id: attachMenu
-                    MenuItem { objectName: "aiAttachPaper"; text: "This Paper"; enabled: root.c && root.c.reader !== null && root.c.reader.source.toString().length > 0; onTriggered: root.c.attachPaper() }
-                    MenuItem { objectName: "aiAttachPapers"; text: "Papers…"; onTriggered: picker.begin("papers") }
-                    MenuItem { objectName: "aiAttachCollection"; text: "Collection…"; onTriggered: picker.begin("collection") }
-                    MenuItem { objectName: "aiAttachLibrary"; text: "Whole Library"; onTriggered: root.c.attachCollection("", "") }
+                    MenuItem { objectName: "aiAttachPaper"; text: qsTr("This Paper"); enabled: root.c && root.c.reader !== null && root.c.reader.source.toString().length > 0; onTriggered: root.c.attachPaper() }
+                    MenuItem { objectName: "aiAttachPapers"; text: qsTr("Papers…"); onTriggered: picker.begin("papers") }
+                    MenuItem { objectName: "aiAttachCollection"; text: qsTr("Collection…"); onTriggered: picker.begin("collection") }
+                    MenuItem { objectName: "aiAttachLibrary"; text: qsTr("Whole Library"); onTriggered: root.c.attachCollection("", "") }
+                    MenuItem { objectName: "aiAttachNote"; text: qsTr("Note…"); onTriggered: picker.begin("notes") }
                     MenuSeparator {}
-                    MenuItem { objectName: "aiAttachRegion"; text: "Region of the PDF…"; enabled: root.c && root.c.reader !== null; onTriggered: root.c.captureRegion() }
-                    MenuItem { objectName: "aiAttachImage"; text: "Image…"; onTriggered: imageDialog.open() }
+                    MenuItem { objectName: "aiAttachRegion"; text: qsTr("Region of the PDF…"); enabled: root.c && root.c.reader !== null; onTriggered: root.c.captureRegion() }
+                    MenuItem { objectName: "aiAttachImage"; text: qsTr("Image…"); onTriggered: imageDialog.open() }
                 }
             }
             Chip {
                 id: modelButton
                 trailingIcon: "down"
                 Layout.fillWidth: true
-                Layout.minimumWidth: Theme.iconButton
+                Layout.minimumWidth: bar.controlWidth
                 Layout.maximumWidth: implicitWidth
                 objectName: "aiModelButton"
                 text: root.c ? root.c.modelLabel : ""
-                ToolTip.text: "Model"
+                ToolTip.text: qsTr("Model")
                 onClicked: { root.c.loadModels(); modelFilter.text = ""; modelMenu.open() }
             }
             Chip {
                 id: effortButton
                 trailingIcon: "down"
                 objectName: "aiEffortButton"
-                Layout.maximumWidth: Theme.fontBody * 7
+                Layout.maximumWidth: compact ? bar.controlWidth : Theme.fontBody * 7
                 visible: root.c && root.c.efforts.length > 0
                 // A narrow panel shows a gauge instead of the effort's name.
                 compact: bar.width < Theme.fontBody * 22
                 icon.name: "effort"
                 text: root.c ? root.c.effortName(root.c.effectiveEffort) : ""
-                ToolTip.text: "Reasoning effort"
+                ToolTip.text: qsTr("Reasoning effort")
                 onClicked: effortMenu.popup(effortButton, 0, -effortMenu.implicitHeight)
                 Menu {
                     id: effortMenu
@@ -1191,38 +1033,60 @@ Item {
                 }
             }
             IconButton {
+                id: fastButton
                 objectName: "aiFastButton"
+                Layout.maximumWidth: bar.controlWidth
                 visible: root.c && root.c.fastAvailable
                 icon.name: "fast"
                 checkable: true
                 checked: root.c && root.c.effectiveFast
-                description: "Fast mode"
+                description: qsTr("Fast mode")
                 onClicked: root.c.setFast(checked)
+            }
+            // The provider's own web search, for recent work and what the paper does not say.
+            IconButton {
+                id: webSearchButton
+                objectName: "aiWebSearchButton"
+                Layout.maximumWidth: bar.controlWidth
+                visible: root.c && root.c.webSearchAvailable
+                icon.name: "globe"
+                checkable: true
+                checked: root.c && root.c.searchesWeb
+                description: checked ? qsTr("Web search on: the AI may search the web through %1").arg(root.c ? root.c.providerInfo.sends || "" : "")
+                                     : qsTr("Search the web")
+                onClicked: root.c.setWebSearch(checked)
             }
             Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
             IconButton {
                 id: sendButton
                 objectName: "aiSend"
                 Layout.alignment: Qt.AlignBottom
+                Layout.maximumWidth: bar.controlWidth; Layout.maximumHeight: bar.controlWidth
                 primary: true
-                readonly property bool stopping: root.c && root.c.streaming
+                // While an answer comes: Stop, or with a question typed, send it to go next.
+                readonly property bool typed: question.text.trim().length > 0
+                readonly property bool stopping: root.c && root.c.streaming && !typed
                 icon.name: stopping ? "stop" : "send"
                 glyphSize: stopping ? Theme.fontSmall : Theme.iconSize
-                description: stopping ? "Stop" : "Send · " + Platform.keys("Return")
-                enabled: stopping || question.text.trim().length > 0 || (root.c && root.c.attachments.length > 0)
+                description: stopping ? qsTr("Stop") : root.c && root.c.streaming ? qsTr("Ask next · ") + Platform.keys("Return") : qsTr("Send · ") + Platform.keys("Return")
+                enabled: stopping || typed || (root.c && root.c.attachments.length > 0)
                 onClicked: {
-                    if (root.c.streaming) { root.c.stop(); return }
+                    if (stopping) { root.c.stop(); return }
                     Qt.inputMethod.commit() // the last Korean character may still be composing
-                    if (root.ask(question.text)) question.text = ""
+                    if (root.c.streaming ? root.c.queue(question.text) : root.c.send(question.text)) question.text = ""
                 }
             }
         }
     }
-    // Images, PDFs and papers dragged from the Library are attached to the next question.
+    // Images, PDFs and papers dragged from the Library are attached to the next question: an outline while
+    // something is over the panel, and the attachments row lights up once it is dropped.
     DropArea {
+        id: drops
+        objectName: "aiDrop"
         anchors.fill: parent
         keys: ["text/uri-list", "owelk/paper"]
         onDropped: function(drop) {
+            const before = root.c.attachments.length
             if (drop.source && drop.source.paperUrls) root.c.attachPapers(drop.source.paperUrls)
             else {
                 const pdfs = drop.urls.filter(function(url) { return /\.pdf$/i.test(url.toString()) })
@@ -1230,7 +1094,44 @@ Item {
                 for (const url of drop.urls) root.c.attachImage(url)
             }
             drop.accept()
+            root.attached(root.c.attachments.length > before)
         }
+        Rectangle {
+            objectName: "aiDropHint"
+            anchors.fill: parent; anchors.margins: 4
+            visible: drops.containsDrag
+            z: 10
+            radius: Theme.radiusLarge
+            color: "transparent"
+            border.width: 2; border.color: Theme.accent
+            Label { anchors.centerIn: parent; text: qsTr("Attach"); font.pixelSize: Theme.fontSmall; color: Theme.textSecondary }
+        }
+    }
+    // The attachments row lights up after a drop (once laid out); nothing new (already attached, not a
+    // picture or PDF) says so.
+    function attached(added) {
+        if (added) { flashLater.restart(); return }
+        researchStore.notify(qsTr("Nothing new to attach: pictures and PDFs only, each once."))
+    }
+    Timer {
+        id: flashLater
+        interval: 30
+        onTriggered: {
+            const at = attachmentRow.mapToItem(root, 0, 0)
+            attachedFlash.x = at.x - 3; attachedFlash.y = at.y - 3
+            attachedFlash.width = attachmentRow.width + 6; attachedFlash.height = attachmentRow.height + 6
+            flashFade.restart()
+        }
+    }
+    Rectangle {
+        id: attachedFlash
+        objectName: "aiAttachedFlash"
+        z: 5
+        radius: Theme.radius
+        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, .14)
+        border.color: Theme.accent; border.width: 2
+        opacity: 0
+        NumberAnimation on opacity { id: flashFade; running: false; from: 1; to: 0; duration: 1000; easing.type: Easing.InQuad }
     }
     // Papers (open tabs first, then the Library; several can be chosen) or a collection, to ask about.
     Popup {
@@ -1248,6 +1149,7 @@ Item {
         }
         function choose(row) {
             if (mode === "papers") toggle(row.url)
+            else if (mode === "notes") { close(); root.c.attachNote(row.id) }
             else { close(); root.c.attachCollection(row.id, row.name) }
         }
         parent: attachButton
@@ -1258,10 +1160,12 @@ Item {
         onOpened: pickerFilter.forceActiveFocus()
         readonly property string needle: pickerFilter.text.trim()
         readonly property var rows: {
-            researchStore.searchText.revision
             if (!visible || !root.c) return []
             const words = needle.toLowerCase()
-            const match = function(name) { return researchStore.searchText.matches(name, words) }
+            const match = function(name) { return !words.length || name.toLowerCase().indexOf(words) >= 0 }
+            if (mode === "notes")
+                return researchStore.notes(false).filter(function(n) { return match(n.title || "") && (root.c.spec.noteIds || []).indexOf(n.id) < 0 })
+                    .map(function(n) { return {type: "note", id: n.id, name: n.title || qsTr("Untitled note")} })
             if (mode === "collection")
                 return researchStore.collections().filter(function(c) { return match(c.name) })
                     .map(function(c) { return {type: "collection", id: c.id, name: c.name, count: c.count} })
@@ -1271,12 +1175,12 @@ Item {
             }
             const tabs = root.c.openTabPapers().filter(function(url) { return !taken(url) })
                 .map(function(url) { return {type: "paper", url: url, name: researchStore.displayName(url)} }).filter(function(r) { return match(r.name) })
-            if (tabs.length) list.push({type: "section", name: "Open Tabs"})
+            if (tabs.length) list.push({type: "section", name: qsTr("Open Tabs")})
             tabs.forEach(function(r) { seen[r.url] = true; list.push(r) })
             const library = researchStore.libraryDocuments({text: needle, limit: 40})
                 .map(function(d) { return {type: "paper", url: d.url.toString(), name: d.name} })
                 .filter(function(r) { return !seen[r.url] && !taken(r.url) })
-            if (library.length) list.push({type: "section", name: "Library"})
+            if (library.length) list.push({type: "section", name: qsTr("Library")})
             library.forEach(function(r) { list.push(r) })
             return list
         }
@@ -1288,12 +1192,11 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: Theme.controlHeight
                 font.pixelSize: Theme.fontSmall
-                placeholderText: picker.mode === "papers" ? "Search papers" : "Search collections"
-                onTextChanged: if (picker.visible) researchStore.searchText.prepare(text)
+                placeholderText: picker.mode === "papers" ? qsTr("Search papers") : picker.mode === "notes" ? qsTr("Search notes") : qsTr("Search collections")
                 Keys.onEscapePressed: picker.close()
                 Keys.onReturnPressed: {
                     if (picker.mode === "papers") picker.attach()
-                    else { const first = picker.rows.find(function(r) { return r.type === "collection" }); if (first) picker.choose(first) }
+                    else { const first = picker.rows.find(function(r) { return r.type === "collection" || r.type === "note" }); if (first) picker.choose(first) }
                 }
             }
             ListView {
@@ -1326,7 +1229,7 @@ Item {
                     Icon {
                         visible: !pick.section
                         x: 6; anchors.verticalCenter: parent.verticalCenter
-                        name: pick.modelData.type === "collection" ? "folder" : pick.picked ? "check" : "document"
+                        name: pick.modelData.type === "collection" ? "folder" : pick.modelData.type === "note" ? "note" : pick.picked ? "check" : "document"
                         size: Theme.fontBody; color: pick.picked ? Theme.selectedText : Theme.textTertiary
                     }
                     onClicked: picker.choose(modelData)
@@ -1334,7 +1237,7 @@ Item {
                 Label {
                     anchors.centerIn: parent
                     visible: pickerList.count === 0
-                    text: picker.mode === "papers" ? "No paper found." : "No collection found."
+                    text: picker.mode === "papers" ? qsTr("No paper found.") : picker.mode === "notes" ? qsTr("No note found.") : qsTr("No collection found.")
                     color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
                 }
             }
@@ -1343,13 +1246,13 @@ Item {
                 Layout.fillWidth: true
                 Label {
                     Layout.fillWidth: true
-                    text: picker.chosen.length ? picker.chosen.length + " chosen" : "Up to 3 are read whole; more are searched."
+                    text: picker.chosen.length ? picker.chosen.length + qsTr(" chosen") : qsTr("Up to 3 are read whole; more are searched.")
                     elide: Text.ElideRight; font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
                 }
                 Button {
                     objectName: "aiPickerAttach"
-                    text: "Attach"
-                    primary: true
+                    text: qsTr("Attach")
+                    highlighted: true
                     enabled: picker.chosen.length > 0
                     implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
                     onClicked: picker.attach()
@@ -1359,7 +1262,7 @@ Item {
     }
     Native.FileDialog {
         id: imageDialog
-        title: "Attach images"
+        title: qsTr("Attach images")
         fileMode: Native.FileDialog.OpenFiles
         nameFilters: ["Images (*.png *.jpg *.jpeg *.gif *.webp *.heic)"]
         onAccepted: { for (const url of selectedFiles) root.c.attachImage(url) }
@@ -1385,8 +1288,7 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: Theme.controlHeight
                 font.pixelSize: Theme.fontSmall
-                placeholderText: "Search models"
-                onTextChanged: if (modelMenu.visible) researchStore.searchText.prepare(text)
+                placeholderText: qsTr("Search models")
                 Keys.onEscapePressed: modelMenu.close()
             }
             Flickable {
@@ -1404,9 +1306,9 @@ Item {
                             id: providerSection
                             required property var modelData
                             readonly property string needle: modelFilter.text.trim().toLowerCase()
-                            readonly property var list: (researchStore.searchText.revision, (root.c.models[modelData.id] || []).filter(function(m) {
-                                return researchStore.searchText.matches(m.name + " " + m.id + " " + providerSection.modelData.name, needle)
-                            }))
+                            readonly property var list: (root.c.models[modelData.id] || []).filter(function(m) {
+                                return !needle.length || (m.name + " " + m.id + " " + providerSection.modelData.name).toLowerCase().indexOf(needle) >= 0
+                            })
                             visible: !needle.length || list.length > 0
                             Layout.fillWidth: true
                             spacing: 1
@@ -1414,7 +1316,7 @@ Item {
                             readonly property bool loaded: root.c.models[modelData.id] !== undefined
                             Label {
                                 visible: !providerSection.loaded && !providerSection.needle.length
-                                text: "Loading…"
+                                text: qsTr("Loading…")
                                 font.pixelSize: Theme.fontCaption; color: Theme.textTertiary; Layout.leftMargin: 10
                             }
                             // A provider that lists no models (or is signed out) still runs its own default.
@@ -1424,7 +1326,7 @@ Item {
                                 Layout.fillWidth: true
                                 implicitHeight: Theme.rowHeight - 2
                                 highlighted: root.c.ai.provider === providerSection.modelData.id && !root.c.model
-                                contentItem: Label { text: "Default model"; font.pixelSize: Theme.fontSmall; color: Theme.text }
+                                contentItem: Label { text: qsTr("Default model"); font.pixelSize: Theme.fontSmall; color: Theme.text }
                                 onClicked: {
                                     const provider = providerSection.modelData.id, controller = root.c
                                     modelMenu.close()
@@ -1467,225 +1369,13 @@ Item {
                         Layout.fillWidth: true; Layout.topMargin: 4
                         implicitHeight: Theme.rowHeight - 2
                         contentItem: Label {
-                            text: "Set up " + parent.missing.map(function(p) { return root.c.companyName(p.id) }).join(", ") + "…"
+                            text: qsTr("Set up ") + parent.missing.map(function(p) { return root.c.companyName(p.id) }).join(", ") + "…"
                             elide: Text.ElideRight; font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
                         }
                         onClicked: { modelMenu.close(); root.settingsRequested() }
                     }
                 }
             }
-        }
-    }
-    // One menu for the thread list: what it offers depends on how many are selected.
-    Menu {
-        id: threadMenu
-        objectName: "aiThreadMenu"
-        property var ids: []
-        property var row: ({})
-        property var paper: ""
-        property string place: ""
-        // A chat about a paper: back to that paper.
-        MenuItem {
-            objectName: "aiChatPaper"
-            visible: threadMenu.place.length > 0; height: visible ? implicitHeight : 0
-            text: root.placeLabels[threadMenu.place] || ""
-            onTriggered: root.goToPaper(threadMenu.paper, threadMenu.place)
-        }
-        MenuSeparator { visible: threadMenu.place.length > 0; height: visible ? implicitHeight : 0 }
-        MenuItem {
-            objectName: "aiChatTab"
-            visible: threadMenu.ids.length === 1 && !root.inTab
-            height: visible ? implicitHeight : 0
-            text: "Open in New Tab"
-            onTriggered: root.openInTabRequested(threadMenu.row.id)
-        }
-        MenuItem {
-            visible: threadMenu.ids.length === 1
-            height: visible ? implicitHeight : 0
-            text: "Rename…"
-            onTriggered: { renameDialog.threadId = threadMenu.row.id; renameField.text = threadMenu.row.title; renameDialog.open() }
-        }
-        Menu {
-            id: moveMenu
-            objectName: "aiMoveMenu"
-            title: "Move to Thread"
-            Instantiator {
-                model: root.otherTopics(threadMenu.row.topic || "")
-                delegate: MenuItem {
-                    required property var modelData
-                    objectName: "aiMoveTo-" + modelData.title
-                    text: modelData.title
-                    onTriggered: root.moveChats(threadMenu.ids, modelData.key)
-                }
-                onObjectAdded: function(index, item) { moveMenu.insertItem(index, item) }
-                onObjectRemoved: function(index, item) { moveMenu.removeItem(item) }
-            }
-            MenuSeparator {}
-            MenuItem { objectName: "aiMoveToNewTopic"; text: "New Thread…"; onTriggered: root.askTopicName("", threadMenu.ids) }
-        }
-        MenuItem {
-            objectName: "aiRemoveFromTopic"
-            visible: root.keptAside(threadMenu.row)
-            height: visible ? implicitHeight : 0
-            text: threadMenu.ids.length > 1 ? "Move " + threadMenu.ids.length + " Out of the Thread" : "Move Out of the Thread"
-            onTriggered: root.moveChats(threadMenu.ids, "")
-        }
-        MenuItem {
-            objectName: "trashThreadOption"
-            text: threadMenu.ids.length > 1 ? "Move " + threadMenu.ids.length + " to Trash…" : "Move to Trash"
-            palette.windowText: Theme.danger
-            onTriggered: root.askTrashThreads(threadMenu.ids)
-        }
-    }
-    Dialog {
-        id: renameDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: 360
-        modal: true
-        title: "Rename Chat"
-        property string threadId: ""
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: renameField; objectName: "aiRenameField"; width: parent.width; onAccepted: renameDialog.accept() }
-        onAccepted: root.c.renameThread(threadId, renameField.text)
-    }
-    // A Thread's menu (its "…" button or a right-click): a new chat in it, a new name (one's own), merged
-    // into another, or deleted: with its chats (to the Trash), or, one's own, leaving them to their papers.
-    Menu {
-        id: topicMenu
-        objectName: "aiTopicMenu"
-        property var row: ({})
-        property var paper: ""
-        property string place: ""
-        readonly property bool own: row.kind === "custom"
-        // A paper's Thread: back to its paper, wherever its tab is, opened again when closed, or its file
-        // found when it moved.
-        MenuItem {
-            objectName: "aiTopicPaper"
-            visible: topicMenu.place.length > 0; height: visible ? implicitHeight : 0
-            text: root.placeLabels[topicMenu.place] || ""
-            onTriggered: root.goToPaper(topicMenu.paper, topicMenu.place)
-        }
-        MenuSeparator { visible: topicMenu.place.length > 0; height: visible ? implicitHeight : 0 }
-        MenuItem { objectName: "aiTopicNewChat"; text: "New Chat"; onTriggered: root.newChatIn(topicMenu.row.key) }
-        MenuItem {
-            objectName: "aiRenameTopic"
-            visible: topicMenu.own; height: visible ? implicitHeight : 0
-            text: "Rename…"
-            onTriggered: root.askTopicName(topicMenu.row.key, [])
-        }
-        Menu {
-            id: mergeMenu
-            objectName: "aiMergeMenu"
-            title: "Merge Into"
-            Instantiator {
-                model: root.otherTopics(topicMenu.row.key || "")
-                delegate: MenuItem {
-                    required property var modelData
-                    objectName: "aiMergeInto-" + modelData.title
-                    text: modelData.title
-                    onTriggered: root.mergeTopic(topicMenu.row, modelData)
-                }
-                onObjectAdded: function(index, item) { mergeMenu.insertItem(index, item) }
-                onObjectRemoved: function(index, item) { mergeMenu.removeItem(item) }
-            }
-        }
-        MenuSeparator {}
-        // Deleting a Thread is red, apart from the rest: one Delete, which opens to its two ways, each asking
-        // first (deleteTopicDialog).
-        Menu {
-            id: deleteMenu
-            objectName: "aiDeleteMenu"
-            title: "Delete"
-            // Read by the menu row that opens it (style/MenuItem.qml): red.
-            readonly property bool danger: true
-            // (Not from its rows' enabled: they follow the menu's, which would make a loop.)
-            enabled: topicMenu.row.chats > 0 || topicMenu.row.kind === "paper" || topicMenu.own
-            MenuItem {
-                id: deleteTrash
-                objectName: "aiTrashTopic"
-                enabled: topicMenu.row.chats > 0 || topicMenu.row.kind === "paper"
-                text: "Delete Thread and Chats…"
-                palette.windowText: Theme.danger
-                onTriggered: root.askDeleteTopic(topicMenu.row, false)
-            }
-            // One's own: its chats go back to their papers' Threads (or General). A paper's: they move to
-            // General. General itself has nowhere else to keep them.
-            MenuItem {
-                id: deleteKeep
-                objectName: "aiDeleteTopic"
-                enabled: topicMenu.own || (topicMenu.row.kind === "paper" && topicMenu.row.chats > 0)
-                text: "Delete Thread, Keep Chats…"
-                palette.windowText: Theme.danger
-                onTriggered: root.askDeleteTopic(topicMenu.row, true)
-            }
-        }
-    }
-    // Asked once before a Thread goes: with its chats (to the Trash), or leaving them to their papers.
-    ConfirmDialog {
-        id: deleteTopicDialog
-        objectName: "aiDeleteTopicDialog"
-        property var row: ({})
-        property bool keepChats: false
-        readonly property int chats: row.chats || 0
-        readonly property string name: "\u201c" + (row.title || "") + "\u201d"
-        title: keepChats || chats === 0 ? "Delete this Thread?" : "Delete this Thread and its chats?"
-        message: keepChats
-                 ? "The Thread " + name + " will be deleted. Are you sure?\n\n" + (chats === 1 ? "Its chat is kept and goes" : "Its " + chats + " chats are kept and go")
-                   + (row.kind === "paper" ? " to General." : " back to their papers' Threads (or General).")
-                 : chats === 0 ? "The Thread " + name + " will be deleted. Are you sure?\n\nIt has no chats; asking about the paper again makes it anew."
-                 : name + " and " + (chats === 1 ? "its chat" : "all " + chats + " of its chats")
-                   + " will be deleted. Are you sure?\n\nThe chats go to the Trash in the Library: until it is emptied, "
-                   + (chats === 1 ? "it" : "they") + " can be restored there."
-        actionText: keepChats || chats === 0 ? "Delete Thread" : "Delete Thread and Chats"
-        onConfirmed: keepChats ? root.deleteTopicKeepingChats(row) : root.trashTopic(row)
-    }
-    // Asked once before several chats (a selection) go to the Trash.
-    ConfirmDialog {
-        id: trashChatsDialog
-        objectName: "aiTrashChatsDialog"
-        property var ids: []
-        title: "Move " + ids.length + " chats to the Trash?"
-        message: "These " + ids.length + " chats, with all their questions and answers, will be deleted. Are you sure?"
-                 + "\n\nThey go to the Trash in the Library: until it is emptied, they can be restored there."
-        actionText: "Move to Trash"
-        onConfirmed: root.trashThreads(ids)
-    }
-    Dialog {
-        id: topicDialog
-        objectName: "aiTopicDialog"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: 360
-        modal: true
-        title: topicId.length ? "Rename Thread" : "New Thread"
-        property string topicId: ""
-        property var chats: []
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: topicField; objectName: "aiTopicField"; width: parent.width; placeholderText: "Name"; onAccepted: topicDialog.accept() }
-        onOpened: topicField.forceActiveFocus()
-        onAccepted: root.saveTopic(topicId, topicField.text, chats)
-    }
-    // A chat on its way to a Thread: its title follows the pointer.
-    Rectangle {
-        id: dragProxy
-        objectName: "aiChatDragProxy"
-        property bool dragging: false
-        property alias label: dragLabel.text
-        function moveTo(scene) { const at = root.mapFromItem(null, scene.x, scene.y); x = at.x - 10; y = at.y - height / 2 }
-        visible: dragging
-        z: 10
-        width: Math.min(220, dragLabel.implicitWidth + 16); height: 24
-        radius: Theme.radius; color: Theme.raised; border.color: Theme.border
-        Drag.active: dragging
-        Drag.keys: ["owelk-ai-chats"]
-        Drag.hotSpot.x: 10; Drag.hotSpot.y: 12
-        Label {
-            id: dragLabel
-            anchors.verticalCenter: parent.verticalCenter
-            x: 8; width: parent.width - 16
-            elide: Text.ElideRight; textFormat: Text.PlainText
-            font.pixelSize: Theme.fontSmall; color: Theme.text
         }
     }
 }

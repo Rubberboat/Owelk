@@ -89,6 +89,8 @@ ok circle-check
 filter list-filter
 history history
 organize folder-tree
+threads messages-square
+sort arrow-up-down
 """
 
 def main(package: pathlib.Path) -> None:

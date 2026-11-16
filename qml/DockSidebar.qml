@@ -21,6 +21,9 @@ Rectangle {
     signal aiRequested(var spec)
     signal settingsRequested()
     signal aiTabRequested(string threadId)
+    // The Threads panel (outside the docks) is open; the AI panel's button opens and closes it.
+    property bool threadsOpen: false
+    signal threadsToggled()
     // The document area (tabs dragged onto a collection) and the Library opened with a filter.
     property var documents: null
     signal libraryFilterRequested(var filter)
@@ -52,11 +55,11 @@ Rectangle {
         id: aiPanel
         AiPanel {
             controller: root.aiController
-            documents: root.documents
+            threadsOpen: root.threadsOpen
+            onThreadsToggled: root.threadsToggled()
             onLinkActivated: function(link) { root.linkActivated(link) }
             onSettingsRequested: root.settingsRequested()
             onOpenInTabRequested: function(threadId) { root.aiTabRequested(threadId) }
-            onTrashRequested: root.libraryFilterRequested({view: "trash"})
         }
     }
     Component {

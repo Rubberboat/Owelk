@@ -51,6 +51,8 @@ Item {
     property bool streaming: false
     // The reasoning summary of the answer being prepared, and the seconds before the answer began.
     property string thinkingText: ""
+    // What a long preparation is doing ("Reading each paper in full · 2 of 5 done"), shown while it thinks.
+    property string progressText: ""
     property int thinkingSeconds: 0
     property double askedAt: 0
     property bool showThinking: researchStore.setting("ai.showThinking", "1") === "1"
@@ -71,34 +73,9 @@ Item {
     }
     // provider id → [{id, name}] as the providers report them.
     property var models: ({})
-    // Whether the panel shows a conversation (open thread or a new one) rather than the thread list.
+    // Whether a conversation is open (a saved chat or a new one); otherwise the AI panel waits empty and
+    // the first question starts one about the paper in the reader.
     property bool conversationOpen: false
-    // The Thread the panel shows: "" for all chats, a paper's ("paper:…"), "general" (chats about no
-    // paper), or one the reader made (its id), which may hold chats about several papers.
-    property string topicKey: ""
-    function isCustomTopic(key) { return !!key && key !== "general" && key.indexOf("paper:") !== 0 }
-    function chooseTopic(key) { topicKey = key || "" }
-    // The Thread a new chat started from the panel stays in (startIn), whatever it attaches.
-    property string keepIn: ""
-    // The paper a paper's Thread is about ("" for the others).
-    function topicSource(key) {
-        if (!key || key.indexOf("paper:") !== 0) return ""
-        if (readerPaper.length && researchStore.aiTopicFor(reader.source) === key) return reader.source
-        const row = researchStore.aiTopics().find(function(t) { return t.key === key })
-        return row && row.source ? row.source : ""
-    }
-    // Another paper in front: the panel turns to its Thread, and a conversation about a different paper
-    // gives way to that Thread's chats. Inside a Thread of the reader's own everything stays: its chats
-    // may be about several papers.
-    readonly property string readerPaper: reader && reader.source ? reader.source.toString() : ""
-    onReaderPaperChanged: {
-        if (!readerPaper.length || isCustomTopic(topicKey)) return
-        const key = researchStore.aiTopicFor(reader.source)
-        const about = threadId.length ? thread.source : spec.source
-        if (conversationOpen && !streaming && about && about.toString().length && researchStore.aiTopicFor(about) !== key)
-            showThreads()
-        topicKey = key
-    }
     signal focusRequested()
     // An answer came in: the thread, its title and the answer's opening words (plain text).
     signal answered(string threadId, string title, string preview)
@@ -107,20 +84,26 @@ Item {
     // mode are remembered per provider and offered only where the model supports them.
     readonly property string model: (ai.providers, ai.model(ai.provider))
     readonly property var modelInfo: (models[ai.provider] || []).find(function(m) { return m.id === root.model }) || ({})
-    readonly property string modelLabel: modelInfo.name || model || (ai.provider === "codex" ? "Default model" : "Choose a model")
+    readonly property string modelLabel: modelInfo.name || model || (ai.provider === "codex" ? qsTr("Default model") : qsTr("Choose a model"))
     readonly property var efforts: modelInfo.efforts || []
     property string effort: ""
     property bool fast: false
     readonly property string effectiveEffort: efforts.indexOf(effort) >= 0 ? effort : (modelInfo.defaultEffort || (efforts.length ? efforts[0] : ""))
     readonly property bool fastAvailable: !!modelInfo.fast
     readonly property bool effectiveFast: fast && fastAvailable
+    // The provider's own web search for the questions asked, remembered for each provider: on at first with a
+    // ChatGPT account (the plan's allowance), off with an API key (each search is billed); Ollama has none.
+    property bool webSearch: false
+    readonly property bool webSearchAvailable: !!providerInfo.webSearch
+    readonly property bool searchesWeb: webSearch && webSearchAvailable
     // Images attached to the next question: [{url, name}].
     property var images: []
     // A region of the PDF dragged out from the AI panel: its picture joins the next question (nothing is
     // saved; the reader sends it back through begin({attach, region})).
     function captureRegion() {
-        if (!reader || !reader.pdfReady) { error = "Open a PDF to choose a region."; return false }
+        if (!reader || !reader.pdfReady) { error = qsTr("Open a PDF to choose a region."); return false }
         error = ""
+        if (workspace) workspace.capturingFor = root
         reader.startCapture()
         return true
     }
@@ -131,21 +114,23 @@ Item {
     // to it, or the account would look signed out until Settings › AI is opened.
     function checkAccount() { if (ai.provider === "codex" && !providerInfo.configured) ai.refreshCodexAccount() }
     // Once the account is known, its models come too.
-    Connections { target: root.ai; function onProvidersChanged() { if (root.ai.provider === "codex" && root.providerInfo.configured && !root.models.codex) root.ai.listModels("codex") } }
+    Connections { target: root.ai; function onProvidersChanged() { const p = root.ai.provider; if ((p === "codex" || p === "chatgpt") && root.providerInfo.configured && !root.models[p]) root.ai.listModels(p) } }
     function loadSelection() {
         effort = researchStore.setting("ai.effort." + ai.provider, "")
         fast = researchStore.setting("ai.fast." + ai.provider, "") === "1"
+        webSearch = researchStore.setting("ai.webSearch." + ai.provider, providerInfo.kind === "account" ? "1" : "0") === "1"
     }
     function setEffort(value) { effort = value; researchStore.setSetting("ai.effort." + ai.provider, value) }
     function setFast(on) { fast = on; researchStore.setSetting("ai.fast." + ai.provider, on ? "1" : "") }
+    function setWebSearch(on) { webSearch = on; researchStore.setSetting("ai.webSearch." + ai.provider, on ? "1" : "0") }
     function effortName(value) { return AiNames.effortName(value) }
     function companyName(provider) {
-        return ({claude: "Anthropic", openai: "OpenAI", codex: "ChatGPT account", ollama: "Ollama (this computer)"})[provider] || provider
+        return ({claude: qsTr("Anthropic"), openai: qsTr("OpenAI"), chatgpt: qsTr("ChatGPT account"), codex: qsTr("ChatGPT account"), ollama: qsTr("Ollama (this computer)")})[provider] || provider
     }
     function attachImage(url, name, about) {
         const value = url.toString()
         if (!/\.(png|jpe?g|gif|webp|heic)$/i.test(value) || images.some(function(i) { return i.url === value })) return false
-        if (images.length >= 6) { error = "Up to 6 images per question."; return false }
+        if (images.length >= 6) { error = qsTr("Up to 6 images per question."); return false }
         images = images.concat([{url: value, name: name || decodeURIComponent(value.replace(/^.*\//, "")), about: about || ""}])
         return true
     }
@@ -153,7 +138,7 @@ Item {
     // knows what it is ("Figure 3, page 5"), joins the open conversation, or a new one about that paper.
     function attachFigure(next) {
         const file = ai.saveRegionImage(next.source, next.page, next.region)
-        if (!file.length) { error = "Could not read that part of the PDF."; return false }
+        if (!file.length) { error = qsTr("Could not read that part of the PDF."); return false }
         if (!conversationOpen) newThread(next.source)
         const label = next.label || "Figure", page = Number(next.page) + 1
         const elsewhere = spec.source && !researchStore.sameSource(spec.source, next.source)
@@ -189,39 +174,153 @@ Item {
         const s = spec
         // The paper chip is the paper itself: with no narrower scope (a page, a selection) its whole text
         // goes with the first question; later turns carry it in the conversation.
-        if (s.source && s.source.toString().length) list.push({kind: "paper", label: "Paper · " + researchStore.displayName(s.source)})
+        if (s.source && s.source.toString().length) list.push({kind: "paper", label: qsTr("Paper · ") + researchStore.displayName(s.source)})
         if (s.selection && s.selection.length) {
             const flat = s.selection.replace(/\s+/g, " ").trim()
-            list.push({kind: "selection", label: "Selection · " + flat.slice(0, 60) + (flat.length > 60 ? "…" : ""), detail: s.selection})
+            list.push({kind: "selection", label: qsTr("Selection · ") + flat.slice(0, 60) + (flat.length > 60 ? "…" : ""), detail: s.selection})
         }
         if (s.quote && s.quote.length) {
             const flat = s.quote.replace(/\s+/g, " ").trim()
-            list.push({kind: "quote", label: "Quote · " + flat.slice(0, 60) + (flat.length > 60 ? "…" : ""), detail: s.quote})
+            list.push({kind: "quote", label: qsTr("Quote · ") + flat.slice(0, 60) + (flat.length > 60 ? "…" : ""), detail: s.quote})
         }
-        if (s.scope === "page") list.push({kind: "page", label: "Page " + (Number(s.page) + 1) + " text"})
-        ;(s.papers || []).forEach(function(url, index) { list.push({kind: "extra", index: index, label: "Paper · " + researchStore.displayName(url)}) })
-        if (s.scope === "library") list.push({kind: "library", label: (s.collection ? "Collection · " + s.collectionName : "Whole library") + " · passages that answer the question"})
-        else if (searchesPapers(s)) list.push({kind: "passages", fixed: true, label: "Several papers · passages that answer the question"})
+        if (s.scope === "page") list.push({kind: "page", label: qsTr("Page ") + (Number(s.page) + 1) + qsTr(" text")})
+        ;(s.papers || []).forEach(function(url, index) { list.push({kind: "extra", index: index, label: qsTr("Paper · ") + researchStore.displayName(url)}) })
+        // A collection or several papers: an overview of each paper, and passages for the question
+        // (AiService::retrieveLibrary); the whole library: passages only.
+        if (s.scope === "library") list.push({kind: "library", label: s.collection ? qsTr("Collection · ") + s.collectionName + qsTr(" · overview of each paper, plus matching passages") : qsTr("Whole library · passages that answer the question")})
+        else if (searchesPapers(s)) list.push({kind: "passages", fixed: true, label: qsTr("Several papers · overview of each, plus matching passages")})
+        ;(s.noteIds || []).forEach(function(id, index) { list.push({kind: "note", index: index, label: qsTr("Note · ") + (researchStore.note(id).title || qsTr("Untitled note"))}) })
         images.forEach(function(image, index) { list.push({kind: "image", index: index, label: image.name, url: image.url}) })
         return list
     }
+    // A note to talk about (or have rewritten): its text goes with the next question.
+    function attachNote(id) {
+        ensureConversation()
+        const next = Object.assign({}, spec), list = (next.noteIds || []).slice()
+        if (list.indexOf(id) < 0 && list.length < 10) list.push(id)
+        else if (list.length >= 10) error = qsTr("Up to 10 notes per question.")
+        next.noteIds = list
+        spec = next
+        focusRequested()
+    }
+    // Notes chosen in the Library: a new chat about them (no paper unless one is added).
+    function attachNotes(ids) {
+        reset()
+        threadId = ""; thread = ({}); spec = ({})
+        conversationOpen = true
+        ids.forEach(function(id) { attachNote(id) })
+    }
+    // Notes an answer proposes (<note_update id title>…</note_update>, <note_new title>…</note_new>): the
+    // answer's text without them, the notes, its text with each note's Markdown in place (to copy or save),
+    // and whether one is still being written (while streaming).
+    function noteBlocks(content) {
+        const notes = [], value = function(attrs, name) {
+            const m = new RegExp(name + '="([^"]*)"').exec(attrs)
+            return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&") : ""
+        }
+        const pattern = /<note_(update|new)\b([^>]*)>([\s\S]*?)<\/note_\1>/g
+        // Suggested next questions and the chat's name are kept apart once the answer is saved; while it is
+        // written they do not show.
+        let text = (content || "").replace(/<chat_title>[\s\S]*?(<\/chat_title>|$)/, "").replace(/<followups>[\s\S]*$/, ""), plain = text
+        text = text.replace(pattern, function(all, kind, attrs, body) {
+            notes.push({kind: kind, id: kind === "update" ? value(attrs, "id") : "", title: value(attrs, "title"), body: body.replace(/^\n+|\s+$/g, "")})
+            return ""
+        })
+        plain = plain.replace(pattern, function(all, kind, attrs, body) { return body.trim() })
+        const open = text.search(/<note_(update|new)\b/)
+        const preparing = open >= 0
+        if (preparing) { text = text.slice(0, open); plain = plain.slice(0, plain.search(/<note_(update|new)\b/)) }
+        return {text: text.trim(), plain: plain.trim(), notes: notes, preparing: preparing}
+    }
+    // The whole conversation as a note: each question quoted above its answer, then links to the conversation and
+    // its paper. It opens beside the paper (or in a tab), where its AI button can have it rewritten. Its id.
+    function saveChatAsNote() {
+        if (!threadId.length || !messages.length) return ""
+        const turns = []
+        for (let i = 0; i + 1 < messages.length; i += 2) {
+            const asked = messages[i], answered = messages[i + 1]
+            const text = answered.role === "assistant" ? noteBlocks(answered.content).plain : ""
+            if (asked.role !== "user" || !text.length) continue
+            const question = (asked.display || asked.content || "").trim()
+            turns.push("> " + question.split("\n").join("\n> ") + "\n\n" + text)
+        }
+        if (!turns.length) return ""
+        const lines = [turns.join("\n\n"), "", "---", "- " + researchStore.markdownLink("ai", threadId)]
+        const paper = thread.source && thread.source.toString().length ? researchStore.documentLinkId(thread.source) : ""
+        if (paper.length) lines.push("- " + researchStore.markdownLink("document", paper))
+        const note = researchStore.createNote(thread.title || "AI", lines.join("\n") + "\n")
+        if (!note.length) return ""
+        if (workspace) {
+            const open = paper.length && Tree.leaves(workspace.tree).some(function(g) { return g.tabs.some(function(t) { return !t.kind && researchStore.sameSource(t.source, thread.source) }) })
+            if (open) workspace.openNoteBeside(note, thread.source)
+            else workspace.openNote(note, true)
+        }
+        researchStore.notify(qsTr("Saved the chat as a note. Its AI button can rewrite it."))
+        return note
+    }
+    // Proposals applied in this session (by thread, answer and block), for Open and Undo.
+    property var appliedNotes: ({})
+    function noteKey(index, n) { return threadId + ":" + index + ":" + n }
+    // Applies a proposed note: the attached note rewritten (Undo puts it back), or a new note that links
+    // to this conversation and its paper.
+    function applyNote(index, n) {
+        const block = noteBlocks((messages[index] || {}).content).notes[n]
+        if (!block) return ""
+        const key = noteKey(index, n), done = Object.assign({}, appliedNotes)
+        const existing = block.kind === "update" && block.id.length ? researchStore.note(block.id) : ({})
+        if (existing.id && !existing.deleted) {
+            const before = researchStore.replaceNote(block.id, block.title, block.body)
+            if (!before.body && before.body !== "") return ""
+            done[key] = {noteId: block.id, before: before}
+            appliedNotes = done
+            researchStore.notify(qsTr("Note updated."))
+            return block.id
+        }
+        const lines = [block.body, "", "---", "- " + researchStore.markdownLink("ai", threadId)]
+        if (thread.source && thread.source.toString().length) {
+            const paper = researchStore.documentLinkId(thread.source)
+            if (paper.length) lines.push("- " + researchStore.markdownLink("document", paper))
+        }
+        const id = researchStore.createNote(block.title || thread.title || "AI", lines.join("\n") + "\n")
+        if (!id.length) return ""
+        done[key] = {noteId: id, created: true}
+        appliedNotes = done
+        researchStore.notify(qsTr("Note created."))
+        return id
+    }
+    function undoNote(index, n) {
+        const key = noteKey(index, n), applied = appliedNotes[key]
+        if (!applied || !applied.before) return false
+        if (!Object.keys(researchStore.replaceNote(applied.noteId, applied.before.title, applied.before.body)).length) return false
+        const done = Object.assign({}, appliedNotes)
+        delete done[key]
+        appliedNotes = done
+        researchStore.notify(qsTr("Note restored."))
+        return true
+    }
     // Several papers are read whole up to three; past that (or once a chat has searched them) each question
-    // gets the passages that answer it, as for a collection (AiService::ask).
+    // gets an overview of each paper and the passages that answer it, as for a collection (AiService::ask).
     function searchesPapers(s) {
         const reads = (s.scope === "paper" && s.source && s.source.toString().length ? 1 : 0) + (s.papers || []).length
         return s.scope !== "library" && (reads > 3 || (!!s.searchPapers && (s.papers || []).length > 0))
     }
-    // Papers chosen to go with the next question: open tabs, the Library, drops. In a chat with no paper yet
-    // the first becomes its own paper; the rest are P2, P3… for citations. Chosen below a Thread's list, they
-    // go with the chat a question starts there (askIn), after that Thread's paper.
+    // A collection or several papers can instead be read whole, one paper at a time, for the next question
+    // (AiService::readEach): slower, and up to 8 papers. It is asked again for each question.
+    readonly property bool readEachOffered: (spec.scope === "library" && !!spec.collection) || searchesPapers(spec)
+    readonly property int readEachCount: readEachOffered ? researchStore.askedPaperCount(spec.scope === "library" ? spec.collection || "" : "", [spec.source || ""].concat(spec.papers || [])) : 0
+    readonly property bool readsEach: !!spec.readEach && readEachOffered && readEachCount >= 2 && readEachCount <= 8
+    function setReadEach(on) { spec = Object.assign({}, spec, {readEach: on}) }
+    // Papers chosen to go with the next question: open tabs, the Library, drops. The first becomes the chat's
+    // own paper when it has none yet; the rest are P2, P3… for citations.
     function attachPapers(urls) {
+        ensureConversation()
         const next = Object.assign({}, spec), list = (next.papers || []).slice()
         for (const value of urls) {
             const url = value.toString()
             if (!/\.pdf$/i.test(url) && !/^file:/.test(url)) continue
             if (next.source && next.source.toString().length && researchStore.sameSource(next.source, url)) continue
-            if (conversationOpen && (!next.source || !next.source.toString().length) && next.scope !== "library") { next.source = url; next.scope = "paper"; continue }
-            if (!list.some(function(p) { return researchStore.sameSource(p, url) }) && list.length < 40) list.push(url)
+            if ((!next.source || !next.source.toString().length) && next.scope !== "library") { next.source = url; next.scope = "paper"; continue }
+            if (list.indexOf(url) < 0 && list.length < 40) list.push(url)
         }
         next.papers = list
         spec = next
@@ -229,52 +328,152 @@ Item {
     }
     // A collection (id and name), or the whole library (no id): each question gets the passages that answer it.
     function attachCollection(id, name) {
+        ensureConversation()
         const next = Object.assign({}, spec)
         next.scope = "library"; next.collection = id || ""; next.collectionName = name || ""
         delete next.page
         spec = next
         focusRequested()
     }
+    // The answers being written and the questions waiting, shared by every view of a conversation (AiRuns): this
+    // one shows its conversation's, whichever view asked.
+    property var runs: null
+    readonly property var running: runs ? runs.running : ({})
+    readonly property var answeringThreads: runs ? runs.answeringThreads : []
+    function continuing(saved) { return runs.continuing(saved) }
+    readonly property var queuedHere: runs ? runs.queued[threadId] || [] : []
+    // Asked while an answer is still coming: it goes next (from AiRuns), with the model chosen now.
+    function queue(question) {
+        const text = question.trim()
+        if (!text.length || !runs) return false
+        const item = {question: text, provider: ai.provider, model: model, effort: efforts.length ? effectiveEffort : "", fast: effectiveFast,
+                      webSearch: searchesWeb}
+        runs.setQueued(threadId, queuedHere.concat([item]))
+        return true
+    }
+    function unqueue(index) { runs.setQueued(threadId, queuedHere.filter(function(_, i) { return i !== index })) }
+    // A waiting one sent now (the conversation open and nothing coming).
+    function sendQueued(index) {
+        if (streaming || index < 0 || index >= queuedHere.length) return false
+        const item = queuedHere[index]
+        unqueue(index)
+        return send(item.question)
+    }
+    // A waiting one sent while an answer is coming: that answer stops (kept as far as it got, as with Stop), and
+    // this one goes first once it has. The others still wait their turn.
+    property string sendingNow: ""
+    function sendNow(index) {
+        if (index < 0 || index >= queuedHere.length) return false
+        if (!streaming) return sendQueued(index)
+        const item = queuedHere[index]
+        runs.setQueued(threadId, [item].concat(queuedHere.filter(function(_, i) { return i !== index })))
+        sendingNow = threadId
+        stop()
+        return true
+    }
+    // Run once the stopped answer is settled (a finished answer instead sends the first waiting one by itself).
+    function sendNowAfter(thread, stopped) {
+        if (sendingNow !== thread) return
+        sendingNow = ""
+        if (stopped) Qt.callLater(function() { if (root.threadId === thread) root.sendQueued(0) })
+    }
+    // Stop is for the answer shown; moving to another conversation leaves it writing.
     function stop() { if (streaming) ai.cancel(request) }
-    // Answers still coming for chats no longer shown (the panel moved on to another chat or the lists):
-    // they keep going and are stored when done; a chat opened again picks up its answer where it is.
-    // request → {thread, answer, thinking, seconds, askedAt, question, model, cut}. Text is added in
-    // place; the object is replaced only when a request comes or goes.
-    property var background: ({})
-    // Chats with an answer on its way, shown or not.
-    readonly property var answering: {
-        const list = Object.keys(background).map(function(k) { return background[k].thread }).filter(function(t) { return t.length > 0 })
-        if (streaming && threadId.length) list.push(threadId)
-        return list
-    }
-    function keepInBackground() {
-        if (!streaming) return
-        const next = Object.assign({}, background)
-        next[request] = {thread: threadId, answer: answer, thinking: thinkingText, seconds: thinkingSeconds, askedAt: askedAt,
-                         question: pendingQuestion, model: usedModel, cut: truncated}
-        background = next
-        streaming = false
-        request = -1
-    }
-    function resumeAnswer(id) {
-        const live = background[id]
-        dropBackground(id)
-        request = id; streaming = true
-        answer = live.answer; thinkingText = live.thinking; thinkingSeconds = live.seconds; askedAt = live.askedAt
-        usedModel = live.model; truncated = live.cut
-        pendingQuestion = live.thread.length ? "" : live.question
-    }
-    function dropBackground(id) {
-        if (!(id in background)) return
-        const next = Object.assign({}, background)
-        delete next[id]
-        background = next
+    function reread() {
+        if (!threadId.length) return
+        const saved = researchStore.aiThread(threadId)
+        // Another conversation changed (an answer finished in the background): this one is read again only
+        // when it changed, so its view does not start over.
+        if (saved.id) { if (JSON.stringify(saved) !== JSON.stringify(thread)) thread = saved }
+        else { threadId = ""; thread = ({}) }
     }
     function reset() {
-        keepInBackground()
+        request = -1; streaming = false
         answer = ""; error = ""; pendingQuestion = ""; usedModel = ""; truncated = false
-        thinkingText = ""; thinkingSeconds = 0
-        keepIn = ""
+        thinkingText = ""; progressText = ""; thinkingSeconds = 0; translatePage = -1
+        editing = ""
+    }
+    // The last question asked again (the same, with what went with it) or edited replaces its turn; nothing is
+    // coming or waiting in this conversation meanwhile.
+    readonly property bool canRedo: threadId.length > 0 && !thread.trashed && !streaming && !queuedHere.length
+        && answeringThreads.indexOf(threadId) < 0 && messages.length >= 2
+        && messages[messages.length - 1].role === "assistant" && messages[messages.length - 2].role === "user"
+    // The question being edited (its message id): sent, it and its answer give way to the new turn.
+    property string editing: ""
+    signal draftRequested(string text)
+    // The last turn taken out, to be put back if its replacement fails (AiRuns).
+    function takeLastTurn() {
+        const turn = messages.slice(messages.length - 2)
+        return researchStore.truncateAiThread(threadId, turn[0].id) ? turn : null
+    }
+    function canAsk(provider) {
+        if (!providerInfo.configured && provider !== "ollama") { error = setupHint(provider); return false }
+        if (!ai.consented(provider)) { error = qsTr("Review what is sent to this provider before the first request."); return false }
+        return true
+    }
+    function askAgain() {
+        if (!canRedo || !canAsk(ai.provider)) return false
+        const asked = messages[messages.length - 2], context = asked.context || {}
+        const turn = takeLastTurn()
+        if (!turn) return false
+        const action = context.action && context.action !== "ask" ? context.action : "ask"
+        error = ""
+        pendingQuestion = asked.display || "Ask"; translatePage = -1
+        answer = ""; streaming = true
+        thinkingText = ""; progressText = ""; thinkingSeconds = 0; askedAt = Date.now()
+        const choice = {provider: ai.provider, model: model, threadId: threadId, action: action, question: action === "ask" ? asked.display : "",
+                        label: asked.display, resend: asked.content, resendContext: context, scope: "none",
+                        source: thread.source || "", imageFiles: context.imageFiles || [], imageNames: context.images || [], imageLabels: []}
+        if (efforts.length) choice.effort = effectiveEffort
+        if (effectiveFast) choice.fast = true
+        if (searchesWeb) choice.webSearch = true
+        request = ai.ask(choice)
+        runs.asked(request, {threadId: threadId, question: pendingQuestion, answer: "", thinking: "", thinkingSeconds: 0,
+                             askedAt: askedAt, model: "", truncated: false, translatePage: -1, restore: turn})
+        return true
+    }
+    // The last question back in the question box with what went with it; sent, it replaces that turn.
+    function editLast() {
+        if (!canRedo) return false
+        const asked = messages[messages.length - 2], context = asked.context || {}, sent = context.attachments || []
+        const next = runs.continuing(thread)
+        if (sent.indexOf("paper") >= 0 && next.source) next.scope = "paper"
+        if (sent.some(function(a) { return /^page /.test(a) }) && context.page !== undefined) { next.scope = "page"; next.page = context.page }
+        if (context.selection) next.selection = context.selection
+        if (context.quote) next.quote = context.quote
+        if ((context.noteIds || []).length) next.noteIds = context.noteIds
+        spec = next
+        images = (context.imageFiles || []).map(function(url, i) { return {url: url, name: (context.images || [])[i] || qsTr("Image")} })
+        editing = asked.id
+        draftRequested(asked.display || "")
+        focusRequested()
+        return true
+    }
+    function cancelEdit() {
+        if (!editing.length) return
+        editing = ""
+        spec = runs.continuing(thread); images = []
+        draftRequested("")
+    }
+    // A new conversation with this one's turns up to the answer at index (the original stays); its id.
+    function branchFrom(index) {
+        const message = messages[index]
+        if (!message || message.role !== "assistant") return ""
+        return researchStore.forkAiThread(threadId, message.id)
+    }
+    // The open conversation's answer still being written (or what went wrong with it), shown again.
+    function showRunning() {
+        if (!threadId.length || !runs) return
+        const failure = runs.consumeFailure(threadId)
+        if (failure.length) error = failure
+        for (const key in runs.running) {
+            const r = runs.running[key]
+            if (r.threadId !== threadId) continue
+            request = Number(key); streaming = true
+            pendingQuestion = r.question; answer = r.answer; thinkingText = r.thinking; progressText = r.progress || ""; thinkingSeconds = r.thinkingSeconds
+            askedAt = r.askedAt; usedModel = r.model; truncated = r.truncated; translatePage = r.translatePage
+            return
+        }
     }
     // Attaching (a figure or region, the selection, a picture) adds to the conversation open in the AI panel, even
     // while the panel is hidden, or starts one; a page translation starts its own thread.
@@ -283,6 +482,8 @@ Item {
             if (next.region) attachFigure(next)
             else if (next.image) attachPicture(next)
             else if (next.selection) attachText(next)
+            else if (next.note) attachNote(next.note)
+            else if (next.notes) attachNotes(next.notes)
             return
         }
         reset()
@@ -292,72 +493,40 @@ Item {
         if (spec.action === "ask") focusRequested()
         else send("")
     }
-    // The whole paper with the first question (from the page in front when it is the reader's).
-    function paperSpec(paper) {
-        if (!paper || !paper.toString().length) return ({})
-        return {source: paper, scope: "paper", page: reader && researchStore.sameSource(reader.source, paper) ? reader.currentPage || 0 : 0}
-    }
-    // A new conversation about the given paper (or the one in the reader).
-    function newThread(source) {
+    // A new conversation about the given paper (or the one in the reader); kept in the given Thread (folder)
+    // rather than its paper's.
+    function newThread(source, folder) {
         reset()
         threadId = ""; thread = ({})
-        spec = paperSpec(source !== undefined && source.toString().length ? source : reader && reader.source ? reader.source : "")
+        const paper = source !== undefined && source.toString().length ? source : reader && reader.source ? reader.source : ""
+        spec = paper.toString().length ? {source: paper, scope: "paper", page: reader && researchStore.sameSource(reader.source, paper) ? reader.currentPage || 0 : 0} : ({})
+        if (folder) spec.folder = folder
         conversationOpen = true
         focusRequested()
     }
-    // A new chat in a Thread, which it stays in: about the Thread's paper, about no paper (General), or
-    // about the paper in front (a Thread of the reader's own).
-    function startIn(key) {
-        const paper = key === "general" ? "" : isCustomTopic(key) ? (readerPaper.length ? reader.source : "") : topicSource(key)
-        reset()
-        threadId = ""; thread = ({})
-        spec = paperSpec(paper)
-        keepIn = key
-        conversationOpen = true
-        focusRequested()
-    }
-    // A question asked from a Thread's list: a new chat there, with what was attached meanwhile.
-    function askIn(key, question) {
-        const added = spec
-        startIn(key)
-        spec = Object.assign({}, spec, added)
-        return send(question)
-    }
-    // Opened from the panel's list, the panel stays on the Thread it shows (All Chats included);
-    // from elsewhere (Home, search, a link), it turns to the chat's Thread.
-    function openThread(id, fromList) {
+    function openThread(id) {
         const saved = researchStore.aiThread(id)
         if (!saved.id) return false
         reset()
         threadId = id; thread = saved
-        if (!fromList) topicKey = saved.topic || ""
         researchStore.markOpened("ai", id)
         conversationOpen = true
-        // Its answer still coming: shown again as it arrives.
-        const live = Object.keys(background).find(function(k) { return background[k].thread === id })
-        if (live !== undefined) resumeAnswer(Number(live))
         // Continue with the model the thread used, when that provider is still set up.
         const info = ai.providers.find(function(p) { return p.id === saved.provider }) || ({})
         if (info.configured || saved.provider === "ollama") {
             ai.provider = saved.provider
             if (saved.model) ai.setModel(saved.provider, saved.model)
         }
-        spec = continuing(saved)
+        spec = runs.continuing(saved)
+        showRunning()
         return true
     }
-    // What a saved chat goes on asking: its paper (already in the conversation) and, when its last question
-    // searched a collection, the library or several papers, the same again.
-    function continuing(saved) {
-        const next = saved.source && saved.source.toString().length ? {source: saved.source, scope: "none"} : ({})
-        const asked = (saved.messages || []).filter(function(m) { return m.role === "user" })
-        const context = asked.length ? asked[asked.length - 1].context || {} : {}
-        if ((context.attachments || []).indexOf("library") < 0) return next
-        const papers = (context.searchUrls || []).filter(function(url) { return !next.source || !researchStore.sameSource(next.source, url) })
-        if (context.wholeLibrary) Object.assign(next, {scope: "library", collection: "", collectionName: ""})
-        else if (context.collection) Object.assign(next, {scope: "library", collection: context.collection, collectionName: context.collectionName || ""})
-        else if (papers.length) next.searchPapers = true
-        if (papers.length) next.papers = papers
-        return next
+    // The AI panel's question box was reached with nothing open: a new chat about the paper in the reader.
+    function ensureConversation() {
+        if (conversationOpen) return
+        threadId = ""; thread = ({})
+        spec = reader && reader.source && reader.source.toString().length ? {source: reader.source, scope: "paper", page: reader.currentPage || 0} : ({})
+        conversationOpen = true
     }
     // This paper again, after its chip was removed.
     function attachPaper() {
@@ -384,6 +553,7 @@ Item {
             return
         }
         if (kind === "quote") delete next.quote
+        if (kind === "note") next.noteIds = (next.noteIds || []).filter(function(_, i) { return i !== index })
         if (kind === "extra") next.papers = (next.papers || []).filter(function(_, i) { return i !== index })
         // Without the collection: the chat's paper again (already in the conversation, or read now), else the
         // one in the reader.
@@ -400,8 +570,9 @@ Item {
         spec = next
     }
     function send(question) {
+        ensureConversation()
         error = ""
-        if (thread.trashed) { error = "Restore this conversation to continue it."; return false }
+        if (thread.trashed) { error = qsTr("Restore this conversation to continue it."); return false }
         const provider = ai.provider
         if (!providerInfo.configured && provider !== "ollama") {
             error = setupHint(provider)
@@ -409,23 +580,27 @@ Item {
         }
         if (!spec.action && !question.trim().length) return false
         if (!ai.consented(provider)) { consent.question = question; consent.open(); return false }
+        // An edited question replaces its turn (put back if the new one fails).
+        let turn = null
+        if (editing.length) {
+            if (!canRedo || messages[messages.length - 2].id !== editing) { editing = ""; error = qsTr("The conversation changed; ask it as a new question."); return false }
+            turn = takeLastTurn()
+            editing = ""
+            if (!turn) return false
+        }
         pendingQuestion = question.trim().length ? question.trim() : (spec.label || actions[spec.action] || "Ask")
         translatePage = !question.trim().length && spec.action === "translate" && spec.scope === "page" ? Number(spec.page) : -1
         answer = ""; streaming = true
-        thinkingText = ""; thinkingSeconds = 0; askedAt = Date.now()
+        thinkingText = ""; progressText = ""; thinkingSeconds = 0; askedAt = Date.now()
         const choice = {provider: provider, model: model, question: question, threadId: threadId, action: spec.action || "ask",
                         imageFiles: images.map(function(i) { return i.url }),
                         imageLabels: images.map(function(i) { return i.about || "" }),
-                        imageNames: images.map(function(i) { return i.name || "" })}
+                        imageNames: images.map(function(i) { return i.name || "" }), readEach: readsEach, webSearch: searchesWeb}
         if (efforts.length) choice.effort = effectiveEffort
         if (effectiveFast) choice.fast = true
-        // A new chat started in a Thread (or while one of the reader's own is shown) stays there;
-        // otherwise it follows its paper.
-        if (!threadId.length) {
-            const keep = keepIn || (isCustomTopic(topicKey) ? topicKey : "")
-            if (keep.length) choice.topic = keep
-        }
         request = ai.ask(Object.assign({}, spec, choice))
+        runs.asked(request, {threadId: threadId, question: pendingQuestion, answer: "", thinking: "", thinkingSeconds: 0,
+                             askedAt: askedAt, model: "", truncated: false, translatePage: translatePage, restore: turn})
         images = []
         return true
     }
@@ -435,13 +610,14 @@ Item {
     }
     // Where a provider that cannot answer yet is set up.
     function setupHint(provider) {
-        if (provider === "codex") return "Sign in with ChatGPT in Settings → AI."
-        return "Add an API key in Settings → AI."
+        if (provider === "codex" || provider === "chatgpt") return qsTr("Sign in with ChatGPT in Settings → AI.")
+        return qsTr("Add an API key in Settings → AI.")
     }
     function chooseModel(provider, model) {
         ai.provider = provider
         ai.setModel(provider, model)
     }
+    // Closes the open conversation (the panel waits empty).
     function showThreads() {
         reset()
         images = []
@@ -467,64 +643,41 @@ Item {
         if (!message || message.role !== "assistant" || !threadId.length) return ""
         const asked = index > 0 && messages[index - 1].role === "user" ? (messages[index - 1].display || messages[index - 1].content || "").trim() : ""
         const lines = asked.length ? ["> " + asked.split("\n").join("\n> "), ""] : []
-        lines.push(message.content, "", "---", "- " + researchStore.markdownLink("ai", threadId))
+        lines.push(noteBlocks(message.content).plain, "", "---", "- " + researchStore.markdownLink("ai", threadId))
         if (thread.source && thread.source.toString().length) {
             const paper = researchStore.documentLinkId(thread.source)
             if (paper.length) lines.push("- " + researchStore.markdownLink("document", paper))
         }
         const text = lines.join("\n")
         const note = noteId ? (researchStore.appendToNote(noteId, text) ? noteId : "") : researchStore.createNote(thread.title || "AI", text + "\n")
-        if (note.length) researchStore.notify(noteId ? "Added to the note." : "Saved as a note with links to its sources.")
+        if (note.length) researchStore.notify(noteId ? qsTr("Added to the note.") : qsTr("Saved as a note with links to its sources."))
         return note
     }
-    // An answer's opening words, as plain text.
-    function preview(text) {
-        return text.replace(/\]\([^)]*\)/g, "]").replace(/[#*_`>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 160)
-    }
+    // The answers come by way of AiRuns, which has their conversation and text by then.
     Connections {
-        target: root.ai
-        function onStarted(id, thread, provider, model, cut) {
-            if (id !== root.request) {
-                const live = root.background[id]
-                if (live) { live.thread = thread; live.model = model; live.cut = cut; root.background = Object.assign({}, root.background) }
+        target: root.runs
+        function onStarted(id, thread) {
+            if (id === root.request) {
+                const r = root.runs.running[id] || ({})
+                root.usedModel = r.model || ""; root.truncated = !!r.truncated
+                if (root.threadId !== thread) { root.threadId = thread; root.thread = researchStore.aiThread(thread); researchStore.markOpened("ai", thread) }
                 return
             }
-            root.usedModel = model; root.truncated = cut
-            if (root.threadId !== thread) { root.threadId = thread; researchStore.markOpened("ai", thread) }
-            // The question is stored as it goes out: the chat shows it from now on.
-            root.thread = researchStore.aiThread(thread)
-            root.pendingQuestion = ""
+            // Asked in another view of this conversation, or its next waiting question: shown here too.
+            if (thread.length && thread === root.threadId && !root.streaming) root.showRunning()
         }
-        function onThinking(id, text) {
-            if (id === root.request) root.thinkingText += text
-            else if (root.background[id]) root.background[id].thinking += text
-        }
+        function onThinking(id, text) { if (id === root.request) { root.thinkingText += text; if (text.trim().length) root.progressText = "" } }
+        function onProgress(id, text) { if (id === root.request) root.progressText = text }
         function onDelta(id, text) {
-            const live = id === root.request ? null : root.background[id]
-            if (id !== root.request && !live) return
-            const seconds = Math.max(1, Math.round((Date.now() - (live ? live.askedAt : root.askedAt)) / 1000))
-            if (live) {
-                if (!live.answer.length) live.seconds = seconds
-                live.answer += text
-                return
-            }
-            if (!root.answer.length) root.thinkingSeconds = seconds
+            if (id !== root.request) return
+            if (!root.answer.length) root.thinkingSeconds = Math.max(1, Math.round((Date.now() - root.askedAt) / 1000))
             root.answer += text
         }
-        function onFinished(id, text, details) {
-            if (id !== root.request) {
-                // An answer for a chat no longer shown: stored by now; said where it can be read.
-                const live = root.background[id]
-                if (!live) return
-                root.dropBackground(id)
-                const saved = researchStore.aiThread(details.threadId || live.thread)
-                root.answered(saved.id || "", saved.title || "AI", root.preview(text))
-                return
-            }
+        function onFinished(id, thread, text, details) {
+            if (id !== root.request) return
             root.streaming = false; root.usedModel = details.model
             root.thread = researchStore.aiThread(root.threadId)
-            root.answer = ""; root.pendingQuestion = ""; root.thinkingText = ""
-            root.answered(root.threadId, root.thread.title || "AI", root.preview(text))
+            root.answer = ""; root.pendingQuestion = ""; root.thinkingText = ""; root.progressText = ""
             // The material went with this turn; follow-ups reuse it through the thread. What is searched (a
             // collection, the library, several papers) is searched again for each question.
             const sent = root.spec, searched = sent.scope === "library" || root.searchesPapers(sent)
@@ -533,22 +686,22 @@ Item {
             else if (searched) next.searchPapers = true
             if (searched && (sent.papers || []).length) next.papers = sent.papers
             root.spec = next
+            // Another answer for this conversation already coming (asked in another view).
+            root.showRunning()
+            root.sendNowAfter(thread, !!details.stopped)
         }
-        function onFailed(id, message) {
-            if (id !== root.request) { root.dropBackground(id); return }
+        function onFailed(id, thread, message) {
+            if (id !== root.request) return
             root.streaming = false
-            root.answer = ""; root.thinkingText = ""
-            // Once it went out, the question stays in the chat, with why it got no answer.
-            let kept = false
-            if (root.threadId.length) {
-                root.thread = researchStore.aiThread(root.threadId)
-                root.pendingQuestion = ""
-                const last = root.messages.length ? root.messages[root.messages.length - 1] : ({})
-                kept = !!(last.context && last.context.failed)
-            }
-            // Said under the question once kept there; below too when Settings can help.
-            if (message !== "Stopped." && (!kept || message.indexOf("Settings") >= 0)) root.error = message
+            if (message !== "Stopped.") { root.error = message; root.runs.consumeFailure(thread) }
+            // A turn taken out to be replaced may have come back meanwhile.
+            root.reread()
+            root.sendNowAfter(thread, message === "Stopped.")
         }
+        function onAnswered(threadId, title, preview) { root.answered(threadId, title, preview) }
+    }
+    Connections {
+        target: root.ai
         function onModelsLoaded(provider, list) {
             const next = Object.assign({}, root.models)
             next[provider] = list
@@ -557,13 +710,7 @@ Item {
     }
     Connections {
         target: researchStore
-        function onAiThreadsChanged() {
-            if (root.threadId.length && !root.streaming) {
-                const saved = researchStore.aiThread(root.threadId)
-                if (saved.id) root.thread = saved
-                else { root.threadId = ""; root.thread = ({}) }
-            }
-        }
+        function onAiThreadsChanged() { if (!root.streaming) root.reread() }
     }
     Dialog {
         id: consent
@@ -573,21 +720,21 @@ Item {
         width: 440
         modal: true
         property string question: ""
-        title: "Send to " + (root.providerInfo.name || "AI provider") + "?"
+        title: qsTr("Send to ") + (root.providerInfo.name || qsTr("AI provider")) + "?"
         standardButtons: Dialog.Ok | Dialog.Cancel
         ColumnLayout {
             width: parent.width
             spacing: 8
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Owelk sends the parts shown below and the earlier turns of this thread to " + (root.providerInfo.sends || "the provider")
-                      + " each time you ask. Nothing else from your library leaves this computer, and the PDF file itself is never uploaded."
+                text: qsTr("Owelk sends the parts shown below and the earlier turns of this thread to ") + (root.providerInfo.sends || qsTr("the provider"))
+                      + qsTr(" each time you ask. Nothing else from your library leaves this computer, and the PDF file itself is never uploaded.")
             }
             Repeater {
                 model: root.attachments
                 delegate: Label { required property var modelData; text: "• " + modelData.label; color: Theme.textSecondary; elide: Text.ElideRight; Layout.fillWidth: true }
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary; text: "You are asked once per provider. Usage is billed by the provider under your account." }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary; text: qsTr("You are asked once per provider. Usage is billed by the provider under your account.") }
         }
         onAccepted: { root.ai.giveConsent(root.ai.provider); root.send(question) }
     }

@@ -7,18 +7,31 @@
 #include "ResearchStore.h"
 
 #include <QClipboard>
+#include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUrlQuery>
 #include <QUuid>
 #include <QtTest>
+
+// Takes the addresses Owelk would open in the browser (QDesktopServices::setUrlHandler).
+class BrowserCatcher : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> urls;
+public slots:
+    void open(const QUrl &url) { urls.append(url); }
+};
 
 namespace {
 // A local HTTP server that records each request and answers with a canned (streamed) body.
@@ -28,6 +41,8 @@ public:
         QString requestLine;
         QHash<QString, QString> headers;
         QJsonObject body;
+        // The body as sent (forms are not JSON).
+        QByteArray raw;
     };
     QList<Seen> seen;
     int status = 200;
@@ -56,7 +71,8 @@ public:
                 }
                 length = request.headers.value("content-length").toInt();
                 if (buffer->size() < end + 4 + length) return;
-                request.body = QJsonDocument::fromJson(buffer->mid(end + 4, length)).object();
+                request.raw = buffer->mid(end + 4, length);
+                request.body = QJsonDocument::fromJson(request.raw).object();
                 seen.append(request);
                 QByteArray body;
                 for (const auto &chunk : chunks) body += chunk;
@@ -83,13 +99,14 @@ private:
 
 struct Outcome {
     QString text, error, thinking;
-    QStringList deltas;
+    QStringList deltas, statuses;
 };
 Outcome run(AiProvider *provider, const AiRequest &request)
 {
     Outcome outcome;
     QObject::connect(provider, &AiProvider::delta, [&](const QString &text) { outcome.deltas << text; });
     QObject::connect(provider, &AiProvider::thinkingDelta, [&](const QString &text) { outcome.thinking += text; });
+    QObject::connect(provider, &AiProvider::status, [&](const QString &text) { outcome.statuses << text; });
     QSignalSpy finished(provider, &AiProvider::finished), failed(provider, &AiProvider::failed);
     provider->start(request);
     if (!QTest::qWaitFor([&] { return finished.size() + failed.size() > 0; }, 10000)) outcome.error = "timeout";
@@ -107,47 +124,6 @@ private slots:
         // Keychain items written by tests never mix with the app's.
         qputenv("OWELK_KEYCHAIN_SERVICE",
             ("org.owelk.tests." + QUuid::createUuid().toString(QUuid::WithoutBraces)).toUtf8());
-    }
-    void glossCacheSeparatesContextAndSettings()
-    {
-        QTemporaryDir dir;
-        ResearchStore store(dir.path());
-        QString error;
-        QVERIFY(store.initialize(&error));
-        auto *ai = qobject_cast<AiService *>(store.ai());
-        QVariantMap spec{{"source", QUrl::fromLocalFile(dir.filePath("paper.pdf"))}, {"page", 0}, {"text", "state"},
-            {"from", QPointF(10, 20)}, {"to", QPointF(40, 20)}};
-        const auto original = ai->glossCacheKey(spec);
-        QCOMPARE(ai->glossCacheKey(spec), original);
-        spec["from"] = QPointF(10, 200);
-        QVERIFY(ai->glossCacheKey(spec) != original);
-        spec["from"] = QPointF(10, 20);
-        spec["page"] = 1;
-        QVERIFY(ai->glossCacheKey(spec) != original);
-        spec["page"] = 0;
-        store.setSetting("aiLanguage", "en");
-        QVERIFY(ai->glossCacheKey(spec) != original);
-        store.setSetting("aiLanguage", "ko");
-        QCOMPARE(ai->glossCacheKey(spec), original);
-        QFile file(dir.filePath("paper.pdf"));
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("new version");
-        file.close();
-        QVERIFY(ai->glossCacheKey(spec) != original);
-    }
-    void guideSeparatesEvidenceFromInference()
-    {
-        AiMaterials materials;
-        materials.paperText = "[Page 1] Research question and methods. [Page 2] Figure 1. Results.";
-        const auto prompt = buildAiPrompt("guide", "ko", {}, materials, 10000);
-        QVERIFY(prompt.system.contains("Korean"));
-        QVERIFY(prompt.system.contains("[p. N:"));
-        QVERIFY(prompt.text.contains("Author-stated limitations"));
-        QVERIFY(prompt.text.contains("AI-inferred caveats"));
-        QVERIFY(prompt.text.contains("Never invent"));
-        QVERIFY(prompt.text.contains("caption on its page"));
-        QVERIFY(prompt.text.indexOf("Research question;") < prompt.text.indexOf("Core method;"));
-        QCOMPARE(prompt.truncated, false);
     }
     void promptCarriesTaskLanguageAndBudget()
     {
@@ -176,6 +152,15 @@ private slots:
         // "Same as the paper" still needs a translation target.
         prompt = buildAiPrompt("translate", "source", {}, materials);
         QVERIFY(prompt.text.contains("into English"));
+        QVERIFY(!prompt.system.contains("note_update"));
+        // Attached notes go with their id and title, and questions may get a whole note back to apply.
+        materials.notes = {"Old body"};
+        materials.noteIds = {"n1"};
+        materials.noteTitles = {"A \"quoted\" title"};
+        prompt = buildAiPrompt("ask", "ko", "Rewrite it", materials);
+        QVERIFY(prompt.text.contains("<note id=\"n1\" title=\"A &quot;quoted&quot; title\">\nOld body\n</note>"));
+        QVERIFY(prompt.system.contains("<note_update id=\"ID\""));
+        QVERIFY(prompt.system.contains("<note_new title="));
     }
     void keychainRoundTrip()
     {
@@ -308,6 +293,119 @@ private slots:
         server.chunks = {R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})"};
         QVERIFY(run(new AnthropicProvider(&network, server.base(), "k", this), request).error.contains("API key"));
     }
+    void glossCacheSeparatesContextAndSettings()
+    {
+        QTemporaryDir dir;
+        ResearchStore store(dir.path());
+        QString error;
+        QVERIFY(store.initialize(&error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        QVariantMap spec{{"source", QUrl::fromLocalFile(dir.filePath("paper.pdf"))}, {"page", 0}, {"text", "state"},
+            {"from", QPointF(10, 20)}, {"to", QPointF(40, 20)}};
+        const auto original = ai->glossCacheKey(spec);
+        QCOMPARE(ai->glossCacheKey(spec), original);
+        spec["from"] = QPointF(10, 200);
+        QVERIFY(ai->glossCacheKey(spec) != original);
+        spec["from"] = QPointF(10, 20);
+        spec["page"] = 1;
+        QVERIFY(ai->glossCacheKey(spec) != original);
+        spec["page"] = 0;
+        store.setSetting("aiLanguage", "en");
+        QVERIFY(ai->glossCacheKey(spec) != original);
+        store.setSetting("aiLanguage", "ko");
+        QCOMPARE(ai->glossCacheKey(spec), original);
+        QFile file(dir.filePath("paper.pdf"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("new version");
+        file.close();
+        QVERIFY(ai->glossCacheKey(spec) != original);
+    }
+    void guideSeparatesEvidenceFromInference()
+    {
+        AiMaterials materials;
+        materials.paperText = "[Page 1] Research question and methods. [Page 2] Figure 1. Results.";
+        const auto prompt = buildAiPrompt("guide", "ko", {}, materials, 10000);
+        QVERIFY(prompt.system.contains("Korean"));
+        QVERIFY(prompt.system.contains("[p. N:"));
+        QVERIFY(prompt.text.contains("Author-stated limitations"));
+        QVERIFY(prompt.text.contains("AI-inferred caveats"));
+        QVERIFY(prompt.text.contains("Never invent"));
+        QVERIFY(prompt.text.contains("caption on its page"));
+        QVERIFY(prompt.text.indexOf("Research question;") < prompt.text.indexOf("Core method;"));
+        QCOMPARE(prompt.truncated, false);
+    }
+    void webSearchGoesWithTheQuestion()
+    {
+        AiMaterials materials;
+        QVERIFY(!buildAiPrompt("ask", "en", "q", materials).system.contains("search the web"));
+        materials.webSearch = true;
+        QVERIFY(buildAiPrompt("ask", "en", "q", materials).system.contains("You can search the web"));
+        MockServer server;
+        QNetworkAccessManager network;
+        AiRequest request;
+        request.text = "What came after this paper?";
+        request.model = "claude-opus-5-5";
+        // Claude: its search tool, the words searched shown as they are known, cited pages listed after the answer.
+        const QJsonObject citation{
+            {"type", "web_search_result_location"}, {"url", "https://example.org/a"}, {"title", "A [survey]"}};
+        server.chunks = {
+            MockServer::sse("content_block_start",
+                {{"type", "content_block_start"}, {"index", 0},
+                    {"content_block", QJsonObject{{"type", "server_tool_use"}, {"id", "s1"}, {"name", "web_search"}}}}),
+            MockServer::sse("content_block_delta",
+                {{"type", "content_block_delta"}, {"index", 0},
+                    {"delta", QJsonObject{{"type", "input_json_delta"}, {"partial_json", R"({"query": "SLAM )"}}}}),
+            MockServer::sse("content_block_delta",
+                {{"type", "content_block_delta"}, {"index", 0},
+                    {"delta", QJsonObject{{"type", "input_json_delta"}, {"partial_json", R"(2026"})"}}}}),
+            MockServer::sse("content_block_stop", {{"type", "content_block_stop"}, {"index", 0}}),
+            MockServer::sse("content_block_delta",
+                {{"type", "content_block_delta"}, {"index", 2},
+                    {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Newer work exists."}}}}),
+            MockServer::sse("content_block_delta",
+                {{"type", "content_block_delta"}, {"index", 2},
+                    {"delta", QJsonObject{{"type", "citations_delta"}, {"citation", citation}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        request.webSearch = true;
+        auto outcome = run(new AnthropicProvider(&network, server.base(), "k", this), request);
+        QCOMPARE(outcome.error, QString());
+        QCOMPARE(outcome.text, QString("Newer work exists.\n\nSources:\n- [A (survey)](https://example.org/a)"));
+        QCOMPARE(outcome.statuses, QStringList({"Searching the web…", "Searching the web: SLAM 2026"}));
+        const auto tool = server.seen.last().body["tools"].toArray()[0].toObject();
+        QCOMPARE(tool["type"].toString(), QString("web_search_20260209"));
+        QCOMPARE(tool["max_uses"].toInt(), 5);
+        request.model = "claude-haiku-4-5";
+        run(new AnthropicProvider(&network, server.base(), "k", this), request);
+        QCOMPARE(server.seen.last().body["tools"].toArray()[0].toObject()["type"].toString(),
+            QString("web_search_20250305"));
+        request.webSearch = false;
+        run(new AnthropicProvider(&network, server.base(), "k", this), request);
+        QVERIFY(!server.seen.last().body.contains("tools"));
+        // OpenAI: its search tool; a page the answer already links is not listed again.
+        server.chunks = {MockServer::sse("response.output_item.added",
+                             {{"type", "response.output_item.added"},
+                                 {"item", QJsonObject{{"type", "web_search_call"}, {"id", "ws1"}}}}),
+            MockServer::sse("response.output_item.done",
+                {{"type", "response.output_item.done"},
+                    {"item",
+                        QJsonObject{{"type", "web_search_call"}, {"id", "ws1"},
+                            {"action", QJsonObject{{"type", "search"}, {"query", "SLAM 2026"}}}}}}),
+            MockServer::sse("response.output_text.delta",
+                {{"type", "response.output_text.delta"}, {"delta", "See [B](https://example.org/b)."}}),
+            MockServer::sse("response.output_text.annotation.added",
+                {{"type", "response.output_text.annotation.added"},
+                    {"annotation",
+                        QJsonObject{{"type", "url_citation"}, {"url", "https://example.org/b"}, {"title", "B"}}}}),
+            MockServer::sse(
+                "response.completed", {{"type", "response.completed"}, {"response", QJsonObject{{"model", "gpt-5"}}}})};
+        request.model = "gpt-5";
+        request.webSearch = true;
+        outcome = run(new OpenAiProvider(&network, server.base(), "k", this), request);
+        QCOMPARE(outcome.text, QString("See [B](https://example.org/b)."));
+        QCOMPARE(outcome.statuses, QStringList({"Searching the web…", "Searching the web: SLAM 2026"}));
+        QCOMPARE(server.seen.last().body["tools"].toArray()[0].toObject()["type"].toString(), QString("web_search"));
+        QCOMPARE(server.seen.last().body["max_tool_calls"].toInt(), 5);
+    }
     void openAiAndOllamaStream()
     {
         MockServer server;
@@ -365,8 +463,201 @@ private slots:
         QCOMPARE(outcome.text, QString("Local"));
         QCOMPARE(outcome.thinking, QString("Hmm, local."));
         QVERIFY(server.seen.last().requestLine.startsWith("POST /api/chat"));
+        QCOMPARE(server.seen.last().body["options"].toObject()["num_ctx"].toInt(), 16384);
         QCOMPARE(server.seen.last().body["messages"].toArray()[1].toObject()["images"].toArray()[0].toString(),
             QString(QByteArray("img").toBase64()));
+    }
+    void chatGptSignInRefreshesAndAnswersOnThePlan()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        QVERIFY(ai);
+        MockServer auth, api;
+        auth.contentType = api.contentType = "application/json";
+        store.setSetting("ai.authUrl.chatgpt", auth.base().toString());
+        store.setSetting("ai.baseUrl.chatgpt", api.base().toString());
+        // The sign-in page is not opened: its address comes here.
+        BrowserCatcher browser;
+        QDesktopServices::setUrlHandler("http", &browser, "open");
+        const auto restore = qScopeGuard([] { QDesktopServices::unsetUrlHandler("http"); });
+        ai->chatGptSignIn();
+        QTRY_COMPARE_WITH_TIMEOUT(browser.urls.size(), 1, 5000);
+        const QUrlQuery authorize(browser.urls[0]);
+        const auto value = [&](const char *key) { return authorize.queryItemValue(key, QUrl::FullyDecoded); };
+        QCOMPARE(browser.urls[0].path(), QString("/api/accounts/authorize"));
+        QCOMPARE(value("client_id"), QString("dynamic_agent_client"));
+        QCOMPARE(value("agent_name_hint"), QString("Owelk"));
+        QVERIFY(value("ext_agent_host_id").startsWith("urn:uuid:"));
+        QCOMPARE(value("resource"), QString("https://api.openai.com/v1"));
+        QVERIFY(value("scope").split(' ').contains("chatgpt.tokens.use.direct"));
+        QCOMPARE(value("code_challenge_method"), QString("S256"));
+        const QUrl redirect(value("redirect_uri"));
+        QCOMPARE(redirect.host(), QString("127.0.0.1"));
+        QCOMPARE(redirect.path(), QString("/auth/callback"));
+        QVERIFY(ai->chatGptAccount().value("pending").toBool());
+        // The browser comes back to Owelk's listener, whose page waits for the outcome.
+        QNetworkAccessManager network;
+        const auto back = [&](const QUrl &redirect, const QString &query) {
+            auto url = redirect;
+            url.setQuery(query);
+            auto *reply = network.get(QNetworkRequest(url));
+            const bool finished = QTest::qWaitFor([reply] { return reply->isFinished(); }, 5000);
+            const auto page = finished ? QString::fromUtf8(reply->readAll()) : QString();
+            reply->deleteLater();
+            return page;
+        };
+        // Another attempt's answer is turned away, and this one keeps waiting.
+        QVERIFY(back(redirect, "code=forged&state=other&client_id=oaiapp_test").contains("no longer waiting"));
+        QVERIFY(ai->chatGptAccount().value("pending").toBool());
+        QVERIFY(auth.seen.isEmpty());
+        // OpenAI refuses the first code (invalid_grant): as its guide says, the sign-in starts again with the client
+        // it issued, now without registering.
+        auth.status = 400;
+        auth.chunks = {R"({"error":"invalid_grant"})"};
+        QVERIFY(
+            back(redirect, "code=first&state=" + value("state") + "&client_id=oaiapp_test").contains("One more step"));
+        QTRY_COMPARE_WITH_TIMEOUT(browser.urls.size(), 2, 5000);
+        const QUrlQuery retry(browser.urls[1]);
+        const auto second = [&](const char *key) { return retry.queryItemValue(key, QUrl::FullyDecoded); };
+        QCOMPARE(second("client_id"), QString("oaiapp_test"));
+        QVERIFY(!retry.hasQueryItem("agent_name_hint"));
+        QCOMPARE(second("ext_agent_host_id"), value("ext_agent_host_id"));
+        QVERIFY(second("state") != value("state") && second("nonce") != value("nonce"));
+        QVERIFY(store.setting("ai.chatgpt.clientId").isEmpty()); // Kept only once the sign-in works.
+        // Now OpenAI exchanges the code for tokens; the ID token names the account and this attempt.
+        const auto jwt = [](const QJsonObject &claims) {
+            return "e30."
+                + QJsonDocument(claims)
+                      .toJson(QJsonDocument::Compact)
+                      .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)
+                + ".signature";
+        };
+        const QString scope = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke";
+        auth.status = 200;
+        auth.chunks = {
+            QJsonDocument(QJsonObject{{"access_token", "at-1"}, {"refresh_token", "rt-1"}, {"expires_in", 30},
+                              {"token_type", "Bearer"}, {"scope", scope},
+                              {"id_token",
+                                  QString::fromLatin1(jwt({{"iss", "https://auth.openai.com"}, {"aud", "oaiapp_test"},
+                                      {"sub", "user-1"}, {"email", "reader@example.com"}, {"nonce", second("nonce")},
+                                      {"exp", QDateTime::currentSecsSinceEpoch() + 3600}}))}})
+                .toJson()};
+        const QUrl redirectAgain(second("redirect_uri"));
+        // The reauthorization may come back without the client id.
+        QVERIFY(back(redirectAgain, "code=abc&state=" + second("state")).contains("Signed in"));
+        QTRY_VERIFY_WITH_TIMEOUT(ai->chatGptAccount().value("signedIn").toBool(), 5000);
+        QCOMPARE(ai->chatGptAccount().value("email").toString(), QString("reader@example.com"));
+        QCOMPARE(store.setting("ai.chatgpt.clientId"), QString("oaiapp_test"));
+        QUrlQuery form(QString::fromLatin1(auth.seen[0].raw));
+        QCOMPARE(form.queryItemValue("client_id"), QString("oaiapp_test"));
+        QCOMPARE(form.queryItemValue("code"), QString("first"));
+        QVERIFY(auth.seen[1].requestLine.startsWith("POST /api/accounts/oauth/token"));
+        form = QUrlQuery(QString::fromLatin1(auth.seen[1].raw));
+        QCOMPARE(form.queryItemValue("grant_type"), QString("authorization_code"));
+        QCOMPARE(form.queryItemValue("client_id"), QString("oaiapp_test"));
+        QCOMPARE(form.queryItemValue("code"), QString("abc"));
+        QCOMPARE(QUrl(form.queryItemValue("redirect_uri", QUrl::FullyDecoded)), redirectAgain);
+        QCOMPARE(form.queryItemValue("resource", QUrl::FullyDecoded), QString("https://api.openai.com/v1"));
+        // The verifier sent with the code is the one the challenge was made from.
+        QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(
+                     form.queryItemValue("code_verifier").toLatin1(), QCryptographicHash::Sha256)
+                         .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)),
+            second("code_challenge"));
+        // Only the refresh token is kept, in the keyring.
+        QCOMPARE(Keychain::read("chatgpt-refresh-token", store.dataDirectory()), QString("rt-1"));
+        const auto providers = ai->providers();
+        QVERIFY(std::any_of(providers.cbegin(), providers.cend(), [](const QVariant &p) {
+            return p.toMap().value("id").toString() == "chatgpt" && p.toMap().value("configured").toBool();
+        }));
+        // The access token is about to expire: listing the models refreshes it first.
+        auth.chunks = {QJsonDocument(
+            QJsonObject{{"access_token", "at-2"}, {"refresh_token", "rt-2"}, {"expires_in", 3600}, {"scope", scope}})
+                .toJson()};
+        api.chunks = {QJsonDocument(QJsonObject{{"models",
+                                        QJsonArray{QJsonObject{{"slug", "gpt-6.1-sol"}, {"display_name", "GPT-6.1 Sol"},
+                                                       {"visibility", "list"}},
+                                            QJsonObject{{"slug", "internal"}, {"visibility", "hide"}}}}})
+                .toJson()};
+        QSignalSpy models(ai, &AiService::modelsLoaded);
+        ai->listModels("chatgpt");
+        QTRY_COMPARE_WITH_TIMEOUT(models.size(), 1, 5000);
+        const auto list = models[0][1].toList();
+        QCOMPARE(list.size(), 1);
+        QCOMPARE(list[0].toMap().value("name").toString(), QString("GPT-6.1 Sol"));
+        QVERIFY(!list[0].toMap().value("fast").toBool());
+        QCOMPARE(ai->model("chatgpt"), QString("gpt-6.1-sol"));
+        form = QUrlQuery(QString::fromLatin1(auth.seen[2].raw));
+        QCOMPARE(form.queryItemValue("grant_type"), QString("refresh_token"));
+        QCOMPARE(form.queryItemValue("refresh_token"), QString("rt-1"));
+        QCOMPARE(form.queryItemValue("client_id"), QString("oaiapp_test"));
+        QCOMPARE(Keychain::read("chatgpt-refresh-token", store.dataDirectory()), QString("rt-2"));
+        QCOMPARE(api.seen[0].headers.value("authorization"), QString("Bearer at-2"));
+        // An answer on the plan: nothing stored at OpenAI, no output limit or faster tier.
+        api.contentType = "text/event-stream";
+        api.chunks
+            = {MockServer::sse("response.output_text.delta", {{"type", "response.output_text.delta"}, {"delta", "ok"}}),
+                MockServer::sse("response.completed",
+                    {{"type", "response.completed"}, {"response", QJsonObject{{"model", "gpt-6.1-sol"}}}})};
+        QSignalSpy tested(ai, &AiService::connectionTested);
+        ai->testConnection("chatgpt");
+        QTRY_COMPARE_WITH_TIMEOUT(tested.size(), 1, 5000);
+        QVERIFY2(tested[0][1].toBool(), qPrintable(tested[0][2].toString()));
+        const auto body = api.seen.last().body;
+        QVERIFY(api.seen.last().requestLine.startsWith("POST /v1/responses"));
+        QCOMPARE(api.seen.last().headers.value("authorization"), QString("Bearer at-2"));
+        QCOMPARE(body["model"].toString(), QString("gpt-6.1-sol"));
+        QCOMPARE(body["store"], QJsonValue(false));
+        QCOMPARE(body["stream"], QJsonValue(true));
+        QVERIFY(!body.contains("max_output_tokens") && !body.contains("service_tier"));
+        QCOMPARE(auth.seen.size(), 3); // The new token is still good.
+        // The plan's limit says where to look.
+        api.status = 429;
+        api.contentType = "application/json";
+        api.chunks = {R"({"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"limit"}})"};
+        ai->testConnection("chatgpt");
+        QTRY_COMPARE_WITH_TIMEOUT(tested.size(), 2, 5000);
+        QVERIFY(!tested[1][1].toBool());
+        QVERIFY(tested[1][2].toString().contains("chatgpt.com/settings/usage"));
+        // Signing out ends the session at OpenAI and keeps the registration for next time.
+        auth.chunks
+            = {QJsonDocument(QJsonObject{{"revocation_endpoint", auth.base().toString() + "oauth/revoke"}}).toJson()};
+        ai->chatGptSignOut();
+        QVERIFY(!ai->chatGptAccount().value("signedIn").toBool());
+        QVERIFY(Keychain::read("chatgpt-refresh-token", store.dataDirectory()).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(auth.seen.size(), 5, 5000);
+        QVERIFY(auth.seen[3].requestLine.startsWith("GET /.well-known/openid-configuration"));
+        QVERIFY(auth.seen[4].requestLine.startsWith("POST /oauth/revoke"));
+        form = QUrlQuery(QString::fromLatin1(auth.seen[4].raw));
+        QCOMPARE(form.queryItemValue("token"), QString("rt-2"));
+        QCOMPARE(form.queryItemValue("token_type_hint"), QString("refresh_token"));
+        QCOMPARE(form.queryItemValue("client_id"), QString("oaiapp_test"));
+        // The next sign-in reuses the issued client and suggests the same account.
+        ai->chatGptSignIn();
+        QTRY_COMPARE_WITH_TIMEOUT(browser.urls.size(), 3, 5000);
+        const QUrlQuery again(browser.urls[2]);
+        QCOMPARE(again.queryItemValue("client_id"), QString("oaiapp_test"));
+        QVERIFY(!again.hasQueryItem("agent_name_hint"));
+        QCOMPARE(again.queryItemValue("login_hint", QUrl::FullyDecoded), QString("reader@example.com"));
+        // A code refused twice is not tried a third time: OpenAI's reason stays in Settings (the browser was in
+        // front when it came) and on the browser's page.
+        auth.status = 400;
+        auth.chunks = {R"({"error":"invalid_grant","error_description":"Workspace not allowed"})"};
+        QVERIFY(back(QUrl(again.queryItemValue("redirect_uri", QUrl::FullyDecoded)),
+            "code=refused&state=" + again.queryItemValue("state"))
+                .contains("One more step"));
+        QTRY_COMPARE_WITH_TIMEOUT(browser.urls.size(), 4, 5000);
+        const QUrlQuery last(browser.urls[3]);
+        QVERIFY(back(QUrl(last.queryItemValue("redirect_uri", QUrl::FullyDecoded)),
+            "code=refused&state=" + last.queryItemValue("state"))
+                .contains("Workspace not allowed"));
+        QCOMPARE(browser.urls.size(), 4);
+        QVERIFY(ai->chatGptAccount().value("error").toString().contains("Workspace not allowed"));
+        QVERIFY(ai->chatGptAccount().value("error").toString().contains("HTTP 400"));
+        QVERIFY(!ai->chatGptAccount().value("signedIn").toBool());
+        QVERIFY(!ai->chatGptAccount().value("pending").toBool());
     }
     void codexAppServerSignInAndTurns()
     {
@@ -401,6 +692,14 @@ private slots:
         QCOMPARE(run(new CodexProvider(&bridge, this), request).text, QString("Codex answer [high, priority]"));
         request.effort.clear();
         request.fast = false;
+        // Web search is asked for live when turned on (and turned off otherwise); a word before the answer is
+        // thinking, not answer.
+        request.webSearch = true;
+        outcome = run(new CodexProvider(&bridge, this), request);
+        QCOMPARE(outcome.text, QString("Codex answer [web]"));
+        QCOMPARE(outcome.thinking, QString("Looking it up."));
+        QCOMPARE(outcome.statuses, QStringList({"Searching the web…", "Searching the web: recent SLAM"}));
+        request.webSearch = false;
         // Earlier turns travel inside the text for the stateless Codex threads.
         request.history = {{"user", "first question"}, {"assistant", "first answer"}};
         outcome = run(new CodexProvider(&bridge, this), request);
@@ -408,6 +707,20 @@ private slots:
         request.history.clear();
         request.text = "no material";
         QVERIFY(!run(new CodexProvider(&bridge, this), request).error.isEmpty());
+        // A Codex that refuses to start answers what waits with an error instead of leaving it waiting forever.
+        qputenv("FAKE_CODEX_REFUSE", "1");
+        {
+            CodexBridge refusing;
+            QString refused;
+            bool answered = false;
+            refusing.call("account/read", {}, [&](const QJsonValue &, const QString &error) {
+                refused = error;
+                answered = true;
+            });
+            QTRY_VERIFY_WITH_TIMEOUT(answered, 10000);
+            QVERIFY(!refused.isEmpty());
+        }
+        qunsetenv("FAKE_CODEX_REFUSE");
     }
     void organizeTabsSuggestsGroupsWithoutApplying()
     {
@@ -595,7 +908,8 @@ private slots:
                 .toString();
         };
         // Two papers: both read, each opened by its marker; a citation names the paper and links to it.
-        answer("Beta differs [P2 p. 1: \"Research finding 1.1\"] from Alpha [p. 2].");
+        answer("Beta differs [P2 p. 1: \"Research finding 1.1\"] from Alpha [p. 2]. Both say so [P1 p. 1: "
+               "\u201cResearch finding 1.1\u201d; P2 p. 2: \u201cResearch finding 2.1\u201d; p. 2].");
         ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", QVariantList{papers[1].toString()}},
             {"question", "How do they differ?"}});
         QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 10000);
@@ -607,6 +921,12 @@ private slots:
         QVERIFY2(linked.contains("[P2 p. 1](owelk://document/" + store.documentLinkId(papers[1]) + "#page=1"),
             qPrintable(linked));
         QVERIFY(linked.contains("[p. 2](owelk://document/" + store.documentLinkId(papers[0]) + "#page=2"));
+        // Citations sharing brackets each become a link; one without a marker is of the paper named before it.
+        QVERIFY2(linked.contains("Both say so [P1 p. 1](owelk://document/" + store.documentLinkId(papers[0])
+                     + "#page=1&q=Research%20finding%201.1); [P2 p. 2](owelk://document/"
+                     + store.documentLinkId(papers[1]) + "#page=2&q=Research%20finding%202.1); [p. 2](owelk://document/"
+                     + store.documentLinkId(papers[1]) + "#page=2)."),
+            qPrintable(linked));
         const auto thread = finished[0][2].toMap()["threadId"].toString();
         // The other paper finds the chat among its links; the question keeps what went with it.
         const auto links = store.backlinks("document", store.documentLinkId(papers[1]));
@@ -634,6 +954,127 @@ private slots:
         QVERIFY(sent.contains("<library_passages>"));
         QVERIFY(!sent.contains("Zeta Paper"));
         QVERIFY(!sent.contains("=== P1"));
+        // Each of the five comes first with its overview (beginning and conclusion), before the passages.
+        const auto from = sent.indexOf("<paper_overviews>"), to = sent.indexOf("</paper_overviews>");
+        QVERIFY(from >= 0 && to > from && to < sent.indexOf("<library_passages>"));
+        const auto overviews = sent.mid(from, to - from);
+        QCOMPARE(overviews.count("Beginning (page 1): "), 5);
+        for (const auto *name : {"Alpha", "Beta", "Gamma", "Delta", "Epsilon"})
+            QVERIFY2(overviews.contains(QStringLiteral("%1 Paper").arg(name)), qPrintable(overviews.left(600)));
+        // A question about all of them has no topic words: no passage matches, yet every paper is there.
+        answer("zzqx, wqzz");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five},
+            {"question", "여기있는 논문들 전부 간단하게 요약해줘"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto summarized = server.seen.last()
+                                    .body["messages"]
+                                    .toArray()
+                                    .last()
+                                    .toObject()["content"]
+                                    .toArray()
+                                    .last()
+                                    .toObject()["text"]
+                                    .toString();
+        QVERIFY(summarized.contains("<paper_overviews>"));
+        QVERIFY(!summarized.contains("<library_passages>"));
+        for (const auto *name : {"Alpha", "Beta", "Gamma", "Delta", "Epsilon"})
+            QVERIFY2(summarized.contains(QStringLiteral("%1 Paper").arg(name)), name);
+        QVERIFY(summarized.contains("covers every paper in the overviews"));
+        QVERIFY(ai->clearApiKey("claude"));
+    }
+    void readingEachPaperInFull()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QList<QUrl> papers;
+        for (const auto *name : {"Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota"}) {
+            const auto pdf = directory.filePath(QString(name) + ".pdf");
+            writeFixture(pdf, QString(name) + " Paper", 2);
+            papers << QUrl::fromLocalFile(pdf);
+            QVERIFY(store.rememberDocument(papers.last()));
+        }
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        // Every request gets this: as notes on a paper, then as the answer, which cites the second paper.
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta",
+                                     QJsonObject{{"type", "text_delta"},
+                                         {"text", "Beta is clearest [P2 p. 1: \"Research finding 1.1\"]."}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->setProvider("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-read-each"));
+        ai->giveConsent("claude");
+        QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed),
+            progress(ai, &AiService::progress);
+        const auto others = [&](int count) {
+            QVariantList list;
+            for (int i = 1; i <= count; ++i) list << papers[i].toString();
+            return list;
+        };
+        // Four papers: a request per paper with its whole text and the question, then the answer from the notes.
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", others(3)}, {"readEach", true},
+            {"question", "Which is easiest to present?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 15000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QCOMPARE(server.seen.size(), 5);
+        const auto textOf = [](const QJsonObject &body) {
+            QString text;
+            for (const auto &part : body["messages"].toArray().last().toObject()["content"].toArray())
+                text += part.toObject()["text"].toString();
+            return text;
+        };
+        QStringList read;
+        for (int i = 0; i < 4; ++i) {
+            const auto body = server.seen[i].body;
+            QVERIFY(body["system"].toString().contains("You read one research paper in full"));
+            const auto text = textOf(body);
+            QVERIFY(text.contains("[Page 2]") && text.contains("Question: Which is easiest to present?"));
+            read << text.section("Title: ", 1, 1).section('\n', 0, 0);
+        }
+        read.sort();
+        QCOMPARE(read, QStringList({"Alpha Paper", "Beta Paper", "Delta Paper", "Gamma Paper"}));
+        const auto last = server.seen.last().body;
+        QVERIFY(last["system"].toString().contains("notes made by reading the whole paper"));
+        const auto material = textOf(last);
+        for (const auto *marker : {"=== P1: Alpha Paper ===", "=== P2: Beta Paper ===", "=== P4: Delta Paper ==="})
+            QVERIFY2(material.contains(marker), marker);
+        QVERIFY(!material.contains("[Page 2]") && !material.contains("<library_passages>"));
+        // The answer's citation opens the second paper at its page; the question keeps that it read each in full.
+        const auto answer = finished[0][1].toString();
+        QVERIFY2(answer.contains("[P2 p. 1](owelk://document/" + store.documentLinkId(papers[1]) + "#page=1"),
+            qPrintable(answer));
+        QVERIFY(progress.size() >= 5);
+        QVERIFY(progress.last()[1].toString().contains("4"));
+        const auto thread = finished[0][2].toMap()["threadId"].toString();
+        const auto asked = store.aiThread(thread)["messages"].toList()[0].toMap()["context"].toMap();
+        QVERIFY(asked["readEach"].toBool());
+        QVERIFY(asked["attachments"].toStringList().contains("library"));
+        QVERIFY(!asked["attachments"].toStringList().contains("paper"));
+        // Nine papers: too many to read each.
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", others(8)}, {"readEach", true},
+            {"question", "Which is easiest?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
+        QVERIFY(failed[0][1].toString().contains("up to 8"));
+        QCOMPARE(server.seen.size(), 5);
+        // Three at a time; Stop ends them all and reads no more.
+        server.keepOpen = true;
+        server.chunks = {};
+        const int request = ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", others(4)},
+            {"readEach", true}, {"question", "Which is easiest?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(server.seen.size(), 8, 5000);
+        QTest::qWait(200);
+        QCOMPARE(server.seen.size(), 8);
+        ai->cancel(request);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 2, 5000);
+        QCOMPARE(failed[1][1].toString(), QString("Stopped."));
+        QTest::qWait(200);
+        QCOMPARE(server.seen.size(), 8);
+        QVERIFY(!ai->busy());
         QVERIFY(ai->clearApiKey("claude"));
     }
     void organizePapersSuggestsCollectionsWithoutApplying()
@@ -720,6 +1161,80 @@ private slots:
         QCOMPARE(followUp["messages"].toArray()[1].toObject()["content"].toString(), QString("The answer."));
         QVERIFY(!QJsonDocument(followUp).toJson().contains("Weighing"));
         QVERIFY(!followUp.contains("thinking"));
+        ai->clearApiKey("claude");
+    }
+    void droppedTextIsExplainedWithoutAPaper()
+    {
+        // Text dropped on the desktop pet: no paper, no question; the passage names the conversation and
+        // the AI explains it at the reader's level.
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta", QJsonObject{{"type", "text_delta"}, {"text", "They add up to one."}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->giveConsent("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-explain-test"));
+        QSignalSpy finished(ai, &AiService::finished);
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "explain"},
+            {"selection", "The attention   weights sum to one."}, {"question", ""}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        const auto threadId = finished[0][2].toMap()["threadId"].toString();
+        QCOMPARE(store.aiThread(threadId)["title"].toString(), QString("The attention weights sum to one."));
+        const auto request = QJsonDocument(server.seen[0].body).toJson();
+        QVERIFY(request.contains("Help me understand this material."));
+        QVERIFY(request.contains("The attention   weights sum to one."));
+        QVERIFY(request.contains("a student new to this field"));
+        ai->clearApiKey("claude");
+    }
+    void chatsAreNamedByTheirFirstAnswer()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        server.chunks = {
+            MockServer::sse("content_block_delta",
+                {{"type", "content_block_delta"},
+                    {"delta",
+                        QJsonObject{{"type", "text_delta"},
+                            {"text", "Radar waves pass through fog.\n<chat_title>\"안개 속 레이더.\"</chat_title>"}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->giveConsent("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-title-test"));
+        QSignalSpy finished(ai, &AiService::finished);
+        // The first answer names the chat, in the same request; the name is not part of the answer.
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"},
+            {"question", "레이더는 안개를 어떻게 통과하나요?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        const auto threadId = finished[0][2].toMap()["threadId"].toString();
+        QCOMPARE(store.aiThread(threadId)["title"].toString(), QString("안개 속 레이더"));
+        QCOMPARE(finished[0][1].toString(), QString("Radar waves pass through fog."));
+        QCOMPARE(server.seen.size(), 1);
+        QVERIFY(server.seen[0].body["system"].toString().contains("<chat_title>"));
+        // Later turns keep the name (also one the reader gave): no naming asked, a stray block taken out.
+        QVERIFY(store.renameAiThread(threadId, "My radar notes"));
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"threadId", threadId},
+            {"question", "더 자세히"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
+        QCOMPARE(store.aiThread(threadId)["title"].toString(), QString("My radar notes"));
+        QVERIFY(!server.seen[1].body["system"].toString().contains("<chat_title>"));
+        QVERIFY(!finished[1][1].toString().contains("chat_title"));
+        // A translation keeps its plain name.
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "translate"},
+            {"selection", "Radar waves pass through fog."}, {"question", ""}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
+        QVERIFY(!server.seen[2].body["system"].toString().contains("<chat_title>"));
+        QCOMPARE(
+            store.aiThread(finished[2][2].toMap()["threadId"].toString())["title"].toString(), QString("Translate"));
         ai->clearApiKey("claude");
     }
     void attachedFiguresAreNamedAndSymbolsAreKept()
@@ -849,6 +1364,179 @@ private slots:
         QVERIFY(store.aiThreads().isEmpty());
         ai->clearApiKey("claude");
     }
+    void attachedPicturesNobodyNeedsAreCleanedUp()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        const auto folder = store.dataDirectory() + "/ai-attachments";
+        QVERIFY(QDir().mkpath(folder));
+        const auto make = [&](const QString &name, int daysOld) {
+            QFile file(folder + "/" + name);
+            if (!file.open(QIODevice::WriteOnly)) return;
+            file.write("png");
+            file.flush();
+            file.setFileTime(QDateTime::currentDateTime().addDays(-daysOld), QFileDevice::FileModificationTime);
+        };
+        make("kept.png", 3);
+        make("orphan.png", 3);
+        make("fresh.png", 0);
+        const auto thread = store.createAiThread({{"provider", "claude"}, {"model", "m"}, {"title", "Pictures"}});
+        QVERIFY(store.appendAiMessage(thread,
+            {{"role", "user"}, {"content", "q"}, {"display", "q"},
+                {"context",
+                    QVariantMap{{"imageFiles", QStringList{QUrl::fromLocalFile(folder + "/kept.png").toString()}}}}}));
+        // One a chat shows stays; one nobody refers to goes once a day old; a new one (about to be sent) stays.
+        QMetaObject::invokeMethod(ai, "sweepAttachments");
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(folder + "/orphan.png"), 5000);
+        QVERIFY(QFileInfo::exists(folder + "/kept.png"));
+        QVERIFY(QFileInfo::exists(folder + "/fresh.png"));
+    }
+    void ollamaOnAnotherComputerAsksFirst()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        const auto sends = [&] {
+            for (const auto &row : ai->providers())
+                if (row.toMap()["id"] == "ollama") return row.toMap()["sends"].toString();
+            return QString();
+        };
+        // On this computer nothing leaves it: no question.
+        QVERIFY(ai->consented("ollama"));
+        QCOMPARE(sends(), QString("this computer only"));
+        // A host elsewhere (a lab server) receives the text: asked first, and said where.
+        QVERIFY(store.setSetting("ai.baseUrl.ollama", "http://192.168.0.20:11434/"));
+        QVERIFY(!ai->consented("ollama"));
+        QCOMPARE(sends(), QString("Ollama on 192.168.0.20"));
+        ai->giveConsent("ollama");
+        QVERIFY(ai->consented("ollama"));
+        QVERIFY(store.setSetting("ai.baseUrl.ollama", "http://localhost:11434/"));
+        QCOMPARE(sends(), QString("this computer only"));
+    }
+    void askedAgainSendsWhatWasSentAndBranchesKeepTheTurns()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        const auto answer = [&server](const QString &text) {
+            server.chunks = {
+                MockServer::sse("content_block_delta",
+                    {{"type", "content_block_delta"}, {"delta", QJsonObject{{"type", "text_delta"}, {"text", text}}}}),
+                MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        };
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->giveConsent("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-again-test"));
+        QSignalSpy finished(ai, &AiService::finished);
+        const QVariantMap base{{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}};
+        answer("First answer");
+        auto first = base;
+        first.insert({{"question", "What is it?"}, {"selection", "The selected words"}});
+        ai->ask(first);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        const auto thread = finished[0][2].toMap()["threadId"].toString();
+        answer("Second answer");
+        auto second = base;
+        second.insert({{"question", "And then?"}, {"threadId", thread}, {"quote", "A quoted line"}});
+        ai->ask(second);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        auto messages = store.aiThread(thread)["messages"].toList();
+        QCOMPARE(messages.size(), 4);
+        const auto asked = messages[2].toMap();
+        QVERIFY(asked["content"].toString().contains("A quoted line"));
+        QCOMPARE(asked["context"].toMap()["action"].toString(), QString("ask"));
+        // Asked again: the turn goes, and exactly what was sent then goes again after the turns before it.
+        QVERIFY(!store.truncateAiThread(thread, "missing"));
+        QVERIFY(store.truncateAiThread(thread, asked["id"].toString()));
+        QCOMPARE(store.aiThread(thread)["messages"].toList().size(), 2);
+        answer("Better answer");
+        auto again = base;
+        again.insert({{"question", "And then?"}, {"threadId", thread}, {"resend", asked["content"]},
+            {"resendContext", asked["context"]}, {"scope", "none"}});
+        ai->ask(again);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 5000);
+        const auto sent = server.seen.last().body["messages"].toArray();
+        QCOMPARE(sent.size(), 3);
+        QString lastText;
+        for (const auto &block : sent.last().toObject()["content"].toArray())
+            if (block.toObject()["type"].toString() == "text") lastText += block.toObject()["text"].toString();
+        if (lastText.isEmpty()) lastText = sent.last().toObject()["content"].toString();
+        QCOMPARE(lastText, asked["content"].toString());
+        messages = store.aiThread(thread)["messages"].toList();
+        QCOMPARE(messages.size(), 4);
+        QCOMPARE(messages[2].toMap()["content"], asked["content"]);
+        QCOMPARE(messages[2].toMap()["display"].toString(), QString("And then?"));
+        QCOMPARE(messages[2].toMap()["context"].toMap()["quote"].toString(), QString("A quoted line"));
+        QCOMPARE(messages[3].toMap()["content"].toString(), QString("Better answer"));
+        // A new chat from the first answer: those turns, in order, in the same Thread; the original stays whole.
+        const auto fork = store.forkAiThread(thread, messages[1].toMap()["id"].toString());
+        QVERIFY(!fork.isEmpty());
+        const auto branch = store.aiThread(fork), original = store.aiThread(thread);
+        QCOMPARE(branch["title"].toString(), "Branch · " + original["title"].toString());
+        QCOMPARE(branch["folder"], original["folder"]);
+        const auto copied = branch["messages"].toList();
+        QCOMPARE(copied.size(), 2);
+        QCOMPARE(copied[0].toMap()["content"], messages[0].toMap()["content"]);
+        QCOMPARE(copied[1].toMap()["content"].toString(), QString("First answer"));
+        QVERIFY(copied[0].toMap()["id"] != messages[0].toMap()["id"]);
+        QCOMPARE(original["messages"].toList().size(), 4);
+        // A branch of a branch keeps one prefix.
+        QCOMPARE(
+            store.aiThread(store.forkAiThread(fork, copied[1].toMap()["id"].toString()))["title"], branch["title"]);
+    }
+
+    void suggestedQuestionsAreKeptApartFromTheAnswer()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta",
+                                     QJsonObject{{"type", "text_delta"},
+                                         {"text",
+                                             "The answer.\n\n<followups>\n- What comes next?\n2. Why "
+                                             "so?\n</followups>\n"}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->giveConsent("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-next-test"));
+        QSignalSpy finished(ai, &AiService::finished);
+        const QVariantMap base{{"provider", "claude"}, {"model", "claude-opus-5-5"}};
+        auto ask = base;
+        ask.insert({{"action", "ask"}, {"question", "What is it?"}});
+        ai->ask(ask);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QVERIFY(server.seen.last().body["system"].toString().contains("<followups>"));
+        // The answer is what is shown, copied and sent again; the questions go with it.
+        QCOMPARE(finished[0][1].toString(), QString("The answer."));
+        const auto messages = store.aiThread(finished[0][2].toMap()["threadId"].toString())["messages"].toList();
+        QCOMPARE(messages[1].toMap()["content"].toString(), QString("The answer."));
+        QCOMPARE(messages[1].toMap()["context"].toMap()["followUps"].toStringList(),
+            QStringList({"What comes next?", "Why so?"}));
+        // Not for a translation, nor when turned off.
+        auto translate = base;
+        translate.insert({{"action", "translate"}, {"selection", "Ein Satz."}});
+        ai->ask(translate);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        QVERIFY(!server.seen.last().body["system"].toString().contains("<followups>"));
+        store.setSetting("ai.followUps", "0");
+        ai->ask(ask);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 5000);
+        QVERIFY(!server.seen.last().body["system"].toString().contains("<followups>"));
+    }
+
     void stoppedAnswersKeepWhatArrived()
     {
         QTemporaryDir directory;
@@ -876,43 +1564,57 @@ private slots:
         QCOMPARE(messages.size(), 2);
         QCOMPARE(messages[1].toMap()["content"].toString(), QString("Half an "));
         QVERIFY(messages[1].toMap()["context"].toMap()["stopped"].toBool());
-        // Stopped before any text: the question stays in its chat (it was stored as it went out), marked
-        // as stopped with no answer.
+        // Stopped before any text: nothing is stored.
         server.chunks = {};
-        QSignalSpy started(ai, &AiService::started);
         const int empty
             = ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"question", "Wait"}});
         QTRY_VERIFY_WITH_TIMEOUT(server.seen.size() == 2, 5000);
-        QTRY_COMPARE_WITH_TIMEOUT(started.size(), 1, 5000);
-        const auto waiting = started.last()[1].toString();
-        QCOMPARE(store.aiThread(waiting)["messages"].toList().size(), 1); // The question, before any answer.
         ai->cancel(empty);
         QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
         QCOMPARE(failed[0][1].toString(), QString("Stopped."));
-        auto kept = store.aiThread(waiting)["messages"].toList();
-        QCOMPARE(kept.size(), 2);
-        QCOMPARE(kept[0].toMap()["display"].toString(), QString("Wait"));
-        QVERIFY(kept[1].toMap()["content"].toString().isEmpty());
-        QVERIFY(kept[1].toMap()["context"].toMap()["stopped"].toBool());
-        // A follow-up there sends only the turns that were answered.
+        int stored = 0;
+        for (const auto &thread : store.aiThreads()) stored += thread.toMap()["messages"].toInt();
+        QCOMPARE(stored, 2);
+        // The connection ends before the answer does (no closing event): what arrived is kept, marked as such.
         server.keepOpen = false;
-        server.chunks = {
-            MockServer::sse("content_block_delta",
-                {{"type", "content_block_delta"}, {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Done."}}}}),
+        server.chunks = {MockServer::sse("content_block_delta",
+            {{"type", "content_block_delta"}, {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Cut short"}}}})};
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"question", "More"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        QVERIFY(finished[1][2].toMap()["interrupted"].toBool());
+        QVERIFY(!finished[1][2].toMap()["cutOff"].toBool());
+        const auto cut = store.aiThread(finished[1][2].toMap()["threadId"].toString())["messages"].toList();
+        QVERIFY(cut.last().toMap()["context"].toMap()["interrupted"].toBool());
+        // Owelk closing: answers still coming are kept, the question too when nothing had come yet (marked closed),
+        // and a later question in that conversation does not send the unanswered one again.
+        server.keepOpen = true;
+        server.chunks = {};
+        auto seenBefore = server.seen.size();
+        ai->ask(
+            {{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"question", "Before closing"}});
+        QTRY_VERIFY_WITH_TIMEOUT(server.seen.size() == seenBefore + 1, 5000);
+        ai->closeAll();
+        QVERIFY(!ai->busy());
+        const auto closed = store.aiThreads("Before closing");
+        QCOMPARE(closed.size(), 1);
+        const auto closedId = closed[0].toMap()["id"].toString();
+        const auto kept = store.aiThread(closedId)["messages"].toList();
+        QCOMPARE(kept.size(), 2);
+        QVERIFY(kept[1].toMap()["content"].toString().isEmpty());
+        QVERIFY(kept[1].toMap()["context"].toMap()["closed"].toBool());
+        server.keepOpen = false;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Answered"}}}}),
             MockServer::sse("message_stop", {{"type", "message_stop"}})};
-        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"question", "Again"},
-            {"threadId", waiting}});
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
-        QCOMPARE(server.seen.last().body["messages"].toArray().size(), 1);
-        kept = store.aiThread(waiting)["messages"].toList();
-        QCOMPARE(kept.size(), 4);
-        QCOMPARE(kept[3].toMap()["content"].toString(), QString("Done."));
-        // Failing before the question goes out (the PDF cannot be read) leaves no chat with only a title.
-        const auto chats = store.aiThreads().size();
-        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"}, {"question", "Unread"},
-            {"source", QUrl::fromLocalFile(directory.filePath("missing.pdf"))}, {"scope", "paper"}});
-        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 2, 5000);
-        QCOMPARE(store.aiThreads().size(), chats);
+        seenBefore = server.seen.size();
+        ai->ask({{"provider", "claude"}, {"model", "claude-opus-5-5"}, {"action", "ask"},
+            {"question", "After reopening"}, {"threadId", closedId}});
+        QTRY_VERIFY_WITH_TIMEOUT(server.seen.size() == seenBefore + 1, 5000);
+        const auto sent = QJsonDocument(server.seen.last().body).toJson();
+        QVERIFY(sent.contains("After reopening"));
+        QVERIFY(!sent.contains("Before closing"));
+        QTRY_COMPARE_WITH_TIMEOUT(store.aiThread(closedId)["messages"].toList().size(), 4, 5000);
         ai->clearApiKey("claude");
     }
     void serviceRequiresConsentKeyAndSavesAnswers()

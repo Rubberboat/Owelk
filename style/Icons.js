@@ -62,6 +62,8 @@ var glyphs = {
     "effort": "\ue1bf",
     "annotations": "\ue575",
     "sidebar": "\ue12a",
+    "threads": "\ue40d",
+    "sort": "\ue37d",
     "key": "\ue4a3",
     "settings": "\ue154",
     "locate": "\ue0cb",

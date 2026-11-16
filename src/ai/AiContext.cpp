@@ -68,6 +68,25 @@ AiPrompt buildAiPrompt(
             prompt.system += "\n\nThe reader's own instructions (follow them unless they conflict with the above):\n"
                 + materials.instructions.trimmed();
     }
+    // Notes: the answer proposes a whole note in a block Owelk shows as a card; the reader applies it.
+    if (action != "translate" && action != "notation" && action != "guide")
+        prompt.system += QStringLiteral(
+            "\n\nThe reader keeps Markdown notes in Owelk. Only when the reader asks you to write a note or to change "
+            "or add to one, put the whole note after your reply in one block: <note_update id=\"ID\" "
+            "title=\"Title\">the complete revised Markdown</note_update> for a note given above (keep everything "
+            "they did not ask to change), or <note_new title=\"Title\">Markdown</note_new> for a new note. Owelk "
+            "shows the block to the reader, who decides whether to apply it, so do not say it is saved. Never write "
+            "these blocks otherwise.");
+    if (materials.nameChat)
+        prompt.system += QStringLiteral(
+            "\n\nAfter your answer, name this conversation for the reader's list of chats, on a line of its own: "
+            "<chat_title>name</chat_title>, 2 to 6 words in the language of the question saying what it is about "
+            "(paper and method names as written), with no quotes and no final period.");
+    if (materials.followUps)
+        prompt.system += QStringLiteral(
+            "\n\nAfter everything else, end with two or three short questions the reader might ask next about this, "
+            "in the language of your answer, one per line in a single block: <followups>\nquestion\nquestion\n"
+            "</followups>. Nothing comes after the block.");
     // Paper text comes with page numbers: answers point to their places, which Owelk turns into links.
     if (materials.paperMarkers.size() > 1 && action != "translate")
         prompt.system += " The material holds several papers, each opened by a line such as \"=== P2: Title ===\" ("
@@ -75,11 +94,26 @@ AiPrompt buildAiPrompt(
             + "; a paper whose text is not repeated was sent earlier in the conversation). When a statement draws on "
               "a paper, cite its place right after it as [P2 p. N: \"exact words\"], where P2 is that paper's marker, "
               "N is the page number marked in its text and the words are a short phrase (about 4 to 12 words) "
-              "copied exactly from that page. Say which paper each point comes from.";
+              "copied exactly from that page. Say which paper each point comes from."
+            + QString(materials.readNotes
+                    ? " Here each paper's text is notes made by reading the whole paper for this question; their "
+                      "[p. N: \"exact words\"] citations give that paper's pages and exact words, so carry them "
+                      "over as [P2 p. N: \"exact words\"]. Answer about every paper; a paper that could not be read "
+                      "is marked so."
+                    : "");
     else if ((!materials.pageText.isEmpty() || !materials.paperText.isEmpty()) && action != "translate")
         prompt.system += " When a statement draws on the paper, cite its place right after it as [p. N: \"exact "
                          "words\"], where N is the page number marked in the material and the words are a short phrase "
                          "(about 4 to 12 words) copied exactly from that page.";
+    // Web search: the model decides when it helps (examples, not a rule); each web source is linked, never [n]
+    // (those become the Library's sources) or a page marker.
+    if (materials.webSearch)
+        prompt.system += QStringLiteral(
+            "\n\nYou can search the web. Use your judgment: search when it would make the answer better, for "
+            "example for recent work, newer methods, what came after the paper, or facts the material does not "
+            "hold; when the material already answers the question, answer from it. Say which statements come from "
+            "the web, and cite each web source right after the statement as a Markdown link [site or "
+            "title](https://...). Never cite web sources with numbers such as [1] or with page markers.");
     QStringList parts, context;
     QStringList paper;
     if (!materials.title.isEmpty()) paper << "Title: " + materials.title;
@@ -101,12 +135,18 @@ AiPrompt buildAiPrompt(
     if (!materials.quote.isEmpty())
         parts << "<quoted_from_conversation>\n" + clip(materials.quote, remaining, cut)
                 + "\n</quoted_from_conversation>";
-    for (const auto &note : materials.notes)
-        if (!note.trimmed().isEmpty()) parts << "<note>\n" + clip(note, remaining, cut) + "\n</note>";
+    const auto attribute = [](QString value) { return value.replace('&', "&amp;").replace('"', "&quot;"); };
+    for (int i = 0; i < materials.notes.size(); ++i)
+        parts << QStringLiteral("<note id=\"%1\" title=\"%2\">\n")
+                     .arg(attribute(materials.noteIds.value(i)), attribute(materials.noteTitles.value(i)))
+                + clip(materials.notes.at(i), remaining, cut) + "\n</note>";
     if (!materials.pageText.isEmpty())
         parts << QStringLiteral("<page%1>\n")
                      .arg(materials.pageNumber ? QStringLiteral(" number=\"%1\"").arg(materials.pageNumber) : QString())
                 + clip(materials.pageText, remaining, cut) + "\n</page>";
+    // Overviews first: cut last, so every paper stays in when notes take room.
+    if (!materials.overviewText.isEmpty())
+        parts << "<paper_overviews>\n" + clip(materials.overviewText, remaining, cut) + "\n</paper_overviews>";
     if (!materials.libraryText.isEmpty())
         parts << "<library_passages>\n" + clip(materials.libraryText, remaining, cut) + "\n</library_passages>";
     prompt.truncated = cut;
@@ -119,6 +159,16 @@ AiPrompt buildAiPrompt(
             = QStringLiteral("Translate the selected passage into %1. Give only the translation, faithful and natural; "
                              "keep equations, symbols and citation markers unchanged.")
                   .arg(into);
+    else if (action == "library")
+        task = QString(materials.overviewText.isEmpty()
+                       ? "Answer from the passages of the reader's library above."
+                       : "Answer from the papers above: an overview of each paper asked about (its beginning and "
+                         "conclusion) and passages found for the question. A question about all of them "
+                         "(summarize, compare, which to read first) covers every paper in the overviews.")
+            + " Put the source marker, such as [2], right after each claim it supports; combine sources where they "
+              "agree and say where they differ. If the material does not answer the question, say so plainly and do "
+              "not fill the gap from general knowledge without saying that you are doing so.\n\nQuestion: "
+            + question.trimmed();
     else if (action == "guide")
         task = "Create a compact paper reading guide in the response language, using exactly these five "
                "sections in this order: Research question; Core method; Main results; Limitations; "
@@ -133,12 +183,11 @@ AiPrompt buildAiPrompt(
                "inference, with cited premises when available; never attribute them to the authors). "
                "Do not describe all possible generic caveats. This guide helps navigate the paper; "
                "keep it concise and do not add a separate summary.";
-    else if (action == "library")
-        task = "Answer from the passages of the reader's library above. Put the source marker, such as [2], right "
-               "after each claim it supports; combine sources where they agree and say where they differ. If the "
-               "passages do not answer the question, say so plainly and do not fill the gap from general knowledge "
-               "without saying that you are doing so.\n\nQuestion: "
-            + question.trimmed();
+    else if (action == "summary")
+        task = QStringLiteral("Summarize the paper for the reader's notes in exactly three Markdown list items, "
+                              "keeping these English labels:\n- Key idea: …\n- Method: …\n- Limits: …\nOne "
+                              "sentence each, in %1; keep technical terms as the paper writes them. No other text.")
+                   .arg(target.isEmpty() ? QStringLiteral("the paper's language") : target);
     else if (action == "notation")
         task = QStringLiteral(
             "List the mathematical symbols and notation this paper uses, as JSON only, with no other text:\n"

@@ -84,6 +84,16 @@ bool ResearchStore::saveNote(const QString &id, const QString &title, const QStr
     return true;
 }
 
+QVariantMap ResearchStore::replaceNote(const QString &id, const QString &title, const QString &body)
+{
+    emit noteReplacing(id);
+    const auto before = note(id);
+    if (before.isEmpty() || before.value("deleted").toBool()) return {};
+    const auto name = title.simplified().isEmpty() ? before.value("title").toString() : title;
+    if (!saveNote(id, name, body)) return {};
+    return {{"title", before.value("title")}, {"body", before.value("body")}};
+}
+
 QVariantList ResearchStore::notes(bool trashed) const
 {
     QVariantList rows;
@@ -669,8 +679,7 @@ QString ResearchStore::paperOpening(const QUrl &source, int characters)
     return document.isEmpty() ? QString() : m_index->openingText(document, qBound(0, characters, 2000));
 }
 
-QVariantList ResearchStore::libraryPassages(
-    const QStringList &terms, int limit, const QString &collection, const QStringList &papers)
+QStringList ResearchStore::askedDocuments(const QString &collection, const QStringList &papers) const
 {
     QStringList documents = papers;
     if (!collection.isEmpty()) {
@@ -682,8 +691,56 @@ QVariantList ResearchStore::libraryPassages(
         if (members.exec())
             while (members.next())
                 if (!documents.contains(members.value(0).toString())) documents << members.value(0).toString();
-        if (documents.isEmpty()) return {};
     }
+    return documents;
+}
+
+QList<QPair<QString, QUrl>> ResearchStore::askedPapers(const QString &collection, const QStringList &papers) const
+{
+    QList<QPair<QString, QUrl>> asked;
+    for (const auto &document : askedDocuments(collection, papers)) {
+        // Papers removed from the Library are not asked.
+        QSqlQuery query(m_database);
+        query.prepare("SELECT url FROM documents WHERE id=? AND removed_at IS NULL");
+        query.addBindValue(document);
+        if (query.exec() && query.next()) asked.append({document, QUrl(query.value(0).toString())});
+    }
+    return asked;
+}
+
+int ResearchStore::askedPaperCount(const QString &collection, const QVariantList &sources)
+{
+    QStringList documents;
+    for (const auto &value : sources) {
+        const auto document = documentLinkId(QUrl(value.toString()));
+        if (!document.isEmpty() && !documents.contains(document)) documents << document;
+    }
+    return int(askedPapers(collection, documents).size());
+}
+
+QVariantList ResearchStore::paperOverviews(
+    const QString &collection, const QStringList &papers, int characters, int *left)
+{
+    auto asked = askedPapers(collection, papers);
+    if (left) *left = std::max<int>(0, int(asked.size()) - 40);
+    asked = asked.mid(0, 40);
+    // The beginning holds the abstract and the problem; the conclusion what came of it.
+    const int share = asked.isEmpty() ? 0 : characters / int(asked.size());
+    const int opening = std::min(4000, share * 2 / 3), closing = std::min(2000, share - opening);
+    QVariantList overviews;
+    for (const auto &[document, source] : std::as_const(asked))
+        overviews.append(QVariantMap{{"documentId", document}, {"source", source}, {"title", displayName(source)},
+            {"year", documentDetails(source).value("year")}, {"page", 0},
+            {"opening", m_index->openingText(document, opening)},
+            {"closing", m_index->closingText(document, closing)}});
+    return overviews;
+}
+
+QVariantList ResearchStore::libraryPassages(
+    const QStringList &terms, int limit, const QString &collection, const QStringList &papers)
+{
+    const auto documents = askedDocuments(collection, papers);
+    if (!collection.isEmpty() && documents.isEmpty()) return {};
     QVariantList passages;
     QHash<QString, int> perPaper;
     for (const auto &value : m_index->matchingPages(terms, limit * 6, documents)) {

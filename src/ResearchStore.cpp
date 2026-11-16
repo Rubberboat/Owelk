@@ -438,6 +438,73 @@ bool ResearchStore::initialize(QString *error)
         {20,
             {"CREATE TABLE IF NOT EXISTS foryou_entities (id TEXT PRIMARY KEY, kind TEXT NOT NULL, "
              "name TEXT NOT NULL, profile TEXT NOT NULL DEFAULT '{}', position INTEGER NOT NULL DEFAULT 0)"}},
+        // x-or-b's AI (taken whole, 2026-11-16): Threads are folders of chats (ai_folders, ai_threads.folder_id),
+        // as in its step 17. This fork's own Threads come along: one of the reader's own (ai_topics) becomes a
+        // folder of the same ID and name; a chat put in a paper's Thread goes to that paper's folder; one that
+        // followed its paper goes to its paper's (or collection's) folder; General is unfiled. ai_topics and
+        // topic_id stay, unused.
+        {21, {},
+            [](QSqlDatabase &db, QString *error) {
+                const auto has = [&](const QString &table, const QString &column) {
+                    QSqlQuery columns(db);
+                    columns.exec("PRAGMA table_info(" + table + ")");
+                    while (columns.next())
+                        if (columns.value(1).toString() == column) return true;
+                    return false;
+                };
+                QStringList sql{"CREATE TABLE IF NOT EXISTS ai_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL "
+                                "DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"};
+                if (!has("ai_threads", "folder_id")) sql << "ALTER TABLE ai_threads ADD COLUMN folder_id TEXT";
+                const bool topics = has("ai_threads", "topic_id");
+                if (topics) {
+                    sql << "CREATE TABLE IF NOT EXISTS ai_topics (id TEXT PRIMARY KEY, title TEXT NOT NULL, "
+                           "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+                        << "INSERT OR IGNORE INTO ai_folders(id,name,created_at,updated_at) SELECT id,title,"
+                           "created_at,updated_at FROM ai_topics"
+                        << "UPDATE ai_threads SET folder_id=topic_id WHERE folder_id IS NULL AND topic_id IN "
+                           "(SELECT id FROM ai_topics)"
+                        << "UPDATE ai_threads SET folder_id='document:'||substr(topic_id,7) WHERE folder_id IS NULL "
+                           "AND topic_id LIKE 'paper:%' AND substr(topic_id,7) IN (SELECT id FROM documents)";
+                }
+                sql << QString("UPDATE ai_threads SET folder_id=coalesce((SELECT 'document:'||l.to_id FROM links l "
+                               "WHERE l.from_kind='ai' AND l.from_id=ai_threads.id AND l.to_kind='document' LIMIT 1),"
+                               "(SELECT 'collection:'||l.to_id FROM links l WHERE l.from_kind='ai' AND "
+                               "l.from_id=ai_threads.id AND l.to_kind='collection' LIMIT 1)) WHERE folder_id IS NULL%1")
+                           .arg(topics ? " AND topic_id=''" : "")
+                    << "INSERT OR IGNORE INTO ai_folders(id,name,created_at,updated_at) SELECT folder_id,'',"
+                       "min(created_at),max(updated_at) FROM ai_threads WHERE folder_id IS NOT NULL GROUP BY folder_id"
+                    << "DELETE FROM links WHERE from_kind='ai' AND to_kind='collection'";
+                for (const auto &statement : sql) {
+                    QSqlQuery query(db);
+                    if (!query.exec(statement)) {
+                        *error = query.lastError().text();
+                        return false;
+                    }
+                }
+                return true;
+            },
+            true},
+        // Threads › Manual (x-or-b's step 22): where each chat and Thread was put (NULL until placed), so the
+        // order syncs too. Added only where it is missing.
+        {22, {},
+            [](QSqlDatabase &db, QString *error) {
+                for (const QString table : {"ai_threads", "ai_folders"}) {
+                    QSqlQuery columns(db);
+                    if (!columns.exec("PRAGMA table_info(" + table + ")")) {
+                        *error = columns.lastError().text();
+                        return false;
+                    }
+                    bool present = false;
+                    while (columns.next()) present = present || columns.value(1).toString() == "position";
+                    columns.finish();
+                    QSqlQuery change(db);
+                    if (!present && !change.exec("ALTER TABLE " + table + " ADD COLUMN position REAL")) {
+                        *error = change.lastError().text();
+                        return false;
+                    }
+                }
+                return true;
+            }},
     };
     if (!migrateSchema(m_database, steps, error, m_directory + "/backups")) return false;
     loadDocumentNames();
@@ -622,7 +689,7 @@ void ResearchStore::syncReceived(const QSet<QString> &tables, const QStringList 
         emit notesChanged();
         emit linksChanged();
     }
-    if (touched({"ai_topics", "ai_threads", "ai_messages", "ai_responses"})) emit aiThreadsChanged();
+    if (touched({"ai_folders", "ai_threads", "ai_messages", "ai_responses"})) emit aiThreadsChanged();
     if (touched({"foryou_topics", "foryou_follows", "foryou_people", "foryou_entities", "foryou_items", "foryou_meta"}))
         m_forYou->reload();
     // Papers removed or deleted on another computer leave this computer's text index too.

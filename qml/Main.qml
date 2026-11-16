@@ -94,6 +94,11 @@ ApplicationWindow {
     property string documentSide: "left"
     property bool aiVisible: false
     property string aiSide: "right"
+    // Threads (x-or-b's ThreadsPanel): the AI chats in folders, a column of its own beside a dock.
+    property bool threadsVisible: false
+    property string threadsSide: "left"
+    property real threadsWidth: 220
+    function threadsPanelWidth(value) { return Math.max(160, Math.min(value, 420, (width - 360) / 3)) }
     property real leftDockWidth: 224
     property real rightDockWidth: 224
     function dockWidth(value) { return Math.max(160, Math.min(value, 560, (width - 360) / 2)) }
@@ -122,16 +127,19 @@ ApplicationWindow {
         return panels
     }
     readonly property var dockPanels: ["files", "document", "ai"]
-    function panelSide(panel) { return panel === "files" ? filesSide : panel === "ai" ? aiSide : documentSide }
-    function panelShown(panel) { return panel === "files" ? filesVisible : panel === "ai" ? aiVisible : documentVisible }
-    function panelName(panel) { return panel === "files" ? "Library" : panel === "ai" ? "AI threads" : "Document: contents, annotations, symbols and related papers" }
+    function panelSide(panel) { return panel === "files" ? filesSide : panel === "ai" ? aiSide : panel === "threads" ? threadsSide : documentSide }
+    function panelShown(panel) { return panel === "files" ? filesVisible : panel === "ai" ? aiVisible : panel === "threads" ? threadsVisible : documentVisible }
+    function panelName(panel) { return panel === "files" ? "Library" : panel === "ai" ? "AI chat" : panel === "threads" ? "Threads" : "Document: contents, annotations, symbols and related papers" }
     function setPanelShown(panel, shown) {
         if (panel === "files") filesVisible = shown
         else if (panel === "ai") aiVisible = shown
+        else if (panel === "threads") threadsVisible = shown
         else documentVisible = shown
     }
-    // One panel per dock: opening one (or moving it into a dock) closes the other there.
+    // One panel per dock: opening one (or moving it into a dock) closes the other there. Threads stand beside the
+    // docks, so they close nothing.
     function closeOthers(panel) {
+        if (panel === "threads") return
         const side = panelSide(panel)
         dockPanels.forEach(function(other) { if (other !== panel && panelShown(other) && panelSide(other) === side) setPanelShown(other, false) })
     }
@@ -145,6 +153,11 @@ ApplicationWindow {
         aiController.newThread()
     }
     function openAiThread(id) { if (aiController.openThread(id)) showAi() }
+    // A new chat from the Threads panel, in the Thread it was asked for (spec.folder).
+    function newAiChat(spec) {
+        showAi()
+        aiController.newThread(undefined, spec && spec.folder ? spec.folder : "")
+    }
     // The panel's conversation in a tab of its own: the tab shows it from then on, so the panel closes.
     function openAiInTab(id) {
         if (restoreFailed) return
@@ -211,6 +224,7 @@ ApplicationWindow {
         if (panel === "files") filesSide = side
         if (panel === "document") documentSide = side
         if (panel === "ai") aiSide = side
+        if (panel === "threads") threadsSide = side
         if (panelShown(panel)) closeOthers(panel)
     }
     // Tab switching must not discard an annotation that is still being edited.
@@ -457,6 +471,7 @@ ApplicationWindow {
         const state = documents.snapshot()
         Object.assign(state, {width: focusController.sessionWidth, height: focusController.sessionHeight, panels: {filesVisible: filesVisible, filesSide: filesSide,
                 documentVisible: documentVisible, documentSide: documentSide, aiVisible: aiVisible, aiSide: aiSide, navigationMode: navigationMode,
+                threadsVisible: threadsVisible, threadsSide: threadsSide, threadsWidth: threadsWidth,
                 folder: paperFolder.toString(), leftActive: leftDock.activePanel, rightActive: rightDock.activePanel,
                 leftWidth: leftDockWidth, rightWidth: rightDockWidth}})
         return researchStore.saveSession(state)
@@ -495,6 +510,9 @@ ApplicationWindow {
         documentSide = panels.documentSide === "right" ? "right" : "left"
         aiVisible = !!panels.aiVisible
         aiSide = panels.aiSide === "left" ? "left" : "right"
+        threadsVisible = !!panels.threadsVisible
+        threadsSide = panels.threadsSide === "right" ? "right" : "left"
+        threadsWidth = Number(panels.threadsWidth) || 220
         navigationMode = [0, 1, 2, 3].indexOf(panels.navigationMode) >= 0 ? panels.navigationMode : 0
         paperFolder = panels.folder || ""
         // Sessions from when a dock held several panels keep the one in front.
@@ -753,6 +771,7 @@ ApplicationWindow {
             Action { objectName: "documentPanelAction"; text: "Document Panel"; shortcut: window.keys("documentPanel"); onTriggered: window.togglePanel("document") }
             Action { objectName: "annotationsAction"; text: "Annotations"; shortcut: window.keys("annotations"); enabled: !window.homeVisible; onTriggered: window.toggleAnnotations() }
             Action { objectName: "aiPanelAction"; text: "AI Chat"; shortcut: window.keys("aiPanel"); onTriggered: window.togglePanel("ai") }
+            Action { objectName: "threadsPanelAction"; text: "Threads"; shortcut: window.keys("threadsPanel"); onTriggered: window.togglePanel("threads") }
             MenuSeparator {}
             Action { objectName: "splitRightAction"; text: "Duplicate to Right Split"; shortcut: window.keys("splitRight"); enabled: !window.homeVisible && window.canSwitchTabs; onTriggered: documents.duplicateSplit("right") }
             Action { objectName: "splitDownAction"; text: "Duplicate to Bottom Split"; shortcut: window.keys("splitDown"); enabled: !window.homeVisible && window.canSwitchTabs; onTriggered: documents.duplicateSplit("bottom") }
@@ -828,7 +847,9 @@ ApplicationWindow {
         organizeTabs.active = true
         organizeTabs.item.begin(groupId || documents.activeGroup)
     }
-    AiController { id: aiController; reader: window.homeVisible ? null : window.currentReader; workspace: documents }
+    // Answers being written and questions waiting, for every view of a conversation (the panel, chat tabs).
+    AiRuns { id: aiRuns; objectName: "aiRuns" }
+    AiController { id: aiController; reader: window.homeVisible ? null : window.currentReader; workspace: documents; runs: aiRuns }
     // Same bytes as another library entry: offer the existing copy without merging anything silently.
     // A notice, not a dialog: it never takes keyboard focus from the reader.
     Rectangle {
@@ -982,9 +1003,28 @@ ApplicationWindow {
             onTabChosen: window.homeVisible = false
             Layout.preferredWidth: implicitWidth; Layout.fillHeight: true
         }
+        Loader {
+            id: leftThreads
+            objectName: "leftThreads"
+            active: window.threadsVisible && window.threadsSide === "left" && !window.focusedReading
+            visible: active
+            sourceComponent: threadsPanel
+            Layout.preferredWidth: window.threadsPanelWidth(window.threadsWidth); Layout.fillHeight: true
+            Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth
+        }
+        ResizeEdge {
+            visible: leftThreads.active
+            area.objectName: "leftThreadsResize"
+            onMoved: function(delta) {
+                if (delta === 0) initialWidth = leftThreads.width
+                window.threadsWidth = window.threadsPanelWidth(initialWidth + delta)
+            }
+        }
         DockSidebar {
             id: leftDock
             objectName: "leftDock"
+            threadsOpen: window.threadsVisible
+            onThreadsToggled: window.togglePanel("threads")
             side: "left"; panels: window.leftPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
             aiController: aiController
@@ -1029,6 +1069,8 @@ ApplicationWindow {
         }
         DocumentWorkspace {
             id: documents
+            aiRuns: aiRuns
+            homeArea: homeView
             readingFocus: window.focusedReading
             visible: !window.homeVisible
             suspended: window.homeVisible
@@ -1058,6 +1100,8 @@ ApplicationWindow {
         DockSidebar {
             id: rightDock
             objectName: "rightDock"
+            threadsOpen: window.threadsVisible
+            onThreadsToggled: window.togglePanel("threads")
             side: "right"; panels: window.rightPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
             aiController: aiController
@@ -1076,6 +1120,34 @@ ApplicationWindow {
             documents: documents
             onLibraryFilterRequested: function(filter) { if (!window.restoreFailed) { window.homeVisible = false; documents.openLibrary(filter) } }
             onActivePanelChanged: window.scheduleSave()
+        }
+        ResizeEdge {
+            visible: rightThreads.active
+            area.objectName: "rightThreadsResize"
+            onMoved: function(delta) {
+                if (delta === 0) initialWidth = rightThreads.width
+                window.threadsWidth = window.threadsPanelWidth(initialWidth - delta)
+            }
+        }
+        Loader {
+            id: rightThreads
+            objectName: "rightThreads"
+            active: window.threadsVisible && window.threadsSide === "right" && !window.focusedReading
+            visible: active
+            sourceComponent: threadsPanel
+            Layout.preferredWidth: window.threadsPanelWidth(window.threadsWidth); Layout.fillHeight: true
+            Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth
+        }
+    }
+    Component {
+        id: threadsPanel
+        ThreadsPanel {
+            controller: aiController
+            workspace: documents
+            onChatChosen: function(id) { window.openAiThread(id) }
+            onChatInTabRequested: function(id) { if (!window.restoreFailed && documents.openAiThread(id, true)) window.homeVisible = false }
+            onNewChatRequested: function(spec) { window.newAiChat(spec) }
+            onTrashRequested: if (!window.restoreFailed) { window.homeVisible = false; documents.openLibrary({view: "trash"}) }
         }
     }
     footer: Rectangle {

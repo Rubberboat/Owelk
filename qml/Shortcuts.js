@@ -29,6 +29,7 @@ const actions = [
     {id: "documentPanel", group: "Panels", name: "Document Panel", mac: "Ctrl+Shift+O", other: "Ctrl+Shift+O"},
     {id: "annotations", group: "Panels", name: "Annotations", mac: "Ctrl+Shift+M", other: "Ctrl+Shift+M"},
     {id: "aiPanel", group: "Panels", name: "AI Chat", mac: "Ctrl+Shift+I", other: "Ctrl+Shift+I"},
+    {id: "threadsPanel", group: "Panels", name: "Threads", mac: "Ctrl+Shift+J", other: "Ctrl+Shift+J"},
     {id: "readingFocus", group: "Reading", name: "Reading Focus", mac: "F8", other: "F8"},
     {id: "print", group: "Reading", name: "Print PDF", mac: "Ctrl+P", other: "Ctrl+P"},
     {id: "previousPage", group: "Reading", name: "Previous Page", mac: "Ctrl+[", other: "Ctrl+["},

@@ -112,6 +112,8 @@ class Theme : public QObject {
     // computer has, as a word processor lists them). Letters it lacks (Hangul in a Latin face) come from the system's font.
     // answerFamily is the family to draw with.
     Q_PROPERTY(QString answerFont READ answerFont WRITE setAnswerFont NOTIFY changed)
+    // A touch screen first (x-or-b's iPad build); never here on the desktop, kept so its QML reads the same.
+    Q_PROPERTY(bool touch READ touch CONSTANT)
     Q_PROPERTY(QString answerFamily READ answerFamily NOTIFY changed)
     Q_PROPERTY(QStringList answerFonts READ answerFonts CONSTANT)
     // Lines of an answer filled to both edges, as in a printed page.
@@ -191,6 +193,12 @@ public:
     void setAnswerFont(const QString &family);
     QString answerFamily() const;
     static QStringList answerFonts();
+    bool touch() const { return false; }
+    // A held finger's touch handed over to a menu (x-or-b's iPad build): nothing to hand over here.
+    Q_INVOKABLE void cancelTouches() const {}
+    // x-or-b's fix (ac51afb, 9f050e3): a drag over an answer's table thickens its letters (Qt 6.11 draws the cells of
+    // a table a second time over the ones left in place); this draws the whole text again, only when it has a table.
+    Q_INVOKABLE void redrawText(QObject *textEdit) const;
     bool answerJustify() const { return m_answerJustify; }
     void setAnswerJustify(bool on);
     void setAnswerNative(bool on);
