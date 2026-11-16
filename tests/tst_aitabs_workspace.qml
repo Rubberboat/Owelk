@@ -9,6 +9,7 @@ import "../qml/WorkspaceTree.js" as Tree
 Item {
     width: 1000; height: 700
     App.DocumentWorkspace { id: documents; anchors.fill: parent }
+    Component { id: spyComponent; SignalSpy {} }
     TestCase {
         name: "AiTabsInWorkspace"
         when: windowShown
@@ -52,6 +53,28 @@ Item {
             researchStore.purgeAiThreads([id])
             made = []
             tryCompare(aiTabs(), "length", 0)
+        }
+        // x-or-b's 17a0254: a paper just marked as read (here, not synced) can keep three lines about it in a note.
+        function test_aPaperMarkedAsReadOffersThreeLines() {
+            documents.restore({})
+            verify(researchStore.rememberDocument(fixtureSource))
+            researchStore.setReadingState(fixtureSource, "unread")
+            const spy = createTemporaryObject(spyComponent, null, {target: researchStore, signalName: "markedRead"})
+            verify(researchStore.setReadingState(fixtureSource, "read"))
+            compare(spy.count, 1)
+            // Read already: not offered again.
+            verify(researchStore.setReadingState(fixtureSource, "read"))
+            compare(spy.count, 1)
+            // The note: named after the paper, linked to it, with the three empty lines, open in a tab.
+            const note = documents.newSummaryFor(fixtureSource)
+            verify(note.length > 0)
+            const saved = researchStore.note(note)
+            verify(saved.title.indexOf("Summary") > 0)
+            verify(saved.body.indexOf(documents.summaryLines) >= 0)
+            verify(saved.body.indexOf("owelk://document/") >= 0)
+            verify(Tree.leaves(documents.tree).some(function(g) { return g.tabs.some(function(t) { return t.kind === "note" && t.noteId === note }) }))
+            researchStore.setReadingState(fixtureSource, "unread")
+            researchStore.deleteNote(note)
         }
         function test_aChatTabComesBackWithTheSession() {
             documents.restore({})

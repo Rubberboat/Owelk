@@ -432,6 +432,8 @@ signals:
     void highlightsChanged();
     void readerHighlightsChanged(const QString &document);
     void documentsChanged();
+    // A paper the reader marked as read here (not one read on another computer).
+    void markedRead(const QUrl &source);
     void settingsChanged();
     void notesChanged();
     void noteReplacing(const QString &noteId);

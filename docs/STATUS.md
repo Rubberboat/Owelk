@@ -44,6 +44,12 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-16): 다 읽은 논문 세 줄 정리 (from x-or-b's 17a0254)
+
+- 논문 하나를 읽음으로 표시하면(Mark Paper as Read 등) 위쪽에 "Marked as read. Keep three lines about it?" 알림이 뜹니다. Write Note는 "제목 · Summary" 노트(논문 링크, Key idea / Method / Limits 빈 줄)를 논문 옆에 열고, Draft with AI는 같은 노트를 열고 AI가 논문 전체를 읽고 세 줄을 채워 넣습니다(그 대화 링크 포함). 여러 편을 한꺼번에 읽음으로 바꾸면 묻지 않고, 12초 뒤 사라집니다.
+- 주인장 Owelk에 "가이드" 기능은 따로 없고(이 포크의 Paper Guide는 10월 16일 이 포크에서 만든 것), 가장 최근의 읽기 도우미가 이것입니다. 데스크톱 펫이 같은 제안을 하는 부분은 이 포크의 펫과 달라 가져오지 않았습니다.
+- 검증: tst_aitabs_workspace에 읽음 신호·세 줄 노트 테스트 추가(6개 통과), 앱 시작 확인. AI 초안 채우기는 실제 AI로 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-16): For You에서 바로 읽기
 
 - For You 논문 줄(Home과 Library › For You)에 Open in Reader 버튼이 늘 보이고, 줄을 두 번 클릭해도 같습니다: Add처럼 Library에 넣은 뒤 그 논문이 바로 열립니다. 하나만 추가하면(Add, 미리보기의 Add 포함) 끝나는 대로 열리고, 여러 개를 한꺼번에 추가하면 열지 않습니다. 무료 PDF가 없으면 논문 페이지가 열립니다.

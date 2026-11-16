@@ -33,6 +33,7 @@ Commits not listed below are undecided.
 | 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
 | 1ac9db2, 8c4b564 | a424799 | Pet pictures trimmed to what they draw (upstream's keptPicture) and the background picture through the pages under the ink (upstream's PictureLayer); this fork adds the photo cut-out on macOS and the switch for the pages |
 | upstream/main 2d606ee (AI: src/ai, AiController, AiPanel, AiRuns, AiTab, ThreadsPanel, AiNotice, AiNames, ResearchStoreAi, askedPapers/paperOverviews/replaceNote, schema 17 and 22 as this fork's 21 and 22, LibrarySync ai_folders, ContextTap, LinkReporter, Theme.redrawText) | upstream AI | The AI taken whole (2026-11-16, docs/UPSTREAM_AI_PORT.md); this fork keeps translateSearch, the Paper Guide, its Gloss popup and its answer typeface |
+| 17a0254 (without the pet) | three lines | feat: a paper marked as read offers three lines about it (Write Note, Draft with AI) |
 | 07ddd9e | readable answers | feat: readable AI answers (size, line spacing, a centred column in wide chat tabs, native glyphs), set in Settings › AI › Answer text; without its Back-to-the-question fix and translations |
 | a7ffbd0, 5828fca | AI chat tabs | feat: an AI chat opens in a tab of its own (Open in New Tab); the chat's own controller, without upstream's shared AiRuns, so the panel closes when a chat opens in a tab |
 
