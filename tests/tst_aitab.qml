@@ -126,23 +126,40 @@ Item {
             compare(Theme.answerSize, Theme.textSize + 12)
             Theme.answerSize = size
         }
-        function test_thePaperGuideIsOneClickAway() {
+        function test_theReadingGuideIsOneClickAway() {
             const controller = createTemporaryObject(controllerComponent, null)
             const panel = createTemporaryObject(panelComponent, scene, {controller: controller})
-            // A new chat about a paper, nothing asked yet: the Paper Guide chip is there.
+            // A new chat about a paper, nothing asked yet: x-or-b's Reading Guide button is there.
             controller.newThread(fixtureSource)
-            const chip = visualChild(panel, "aiPaperGuide")
-            tryCompare(chip, "visible", true)
-            chip.clicked()
-            // It asks for the guide about that paper, in a chat of its own.
+            const button = visualChild(panel, "aiReadingGuide")
+            tryCompare(button, "visible", true)
+            button.clicked()
+            // It asks for the guide about that paper.
             compare(controller.spec.action, "guide")
-            compare(controller.spec.label, "Paper Guide")
+            compare(controller.spec.label, "Reading Guide")
             verify(researchStore.sameSource(controller.spec.source, fixtureSource))
-            compare(controller.actions.guide, "Paper Guide")
+            compare(controller.actions.guide, "Reading Guide")
             // Without a paper there is no guide to make.
             controller.newThread("")
-            verify(!controller.paperGuide(""))
-            verify(!chip.visible)
+            verify(!controller.readingGuide(""))
+        }
+        // x-or-b's Reading Guide: an answer's <marks> are taken out of its text and shown as a card (adding them is AnnotationTest's).
+        function test_aGuidesMarksShowAsACard() {
+            verify(researchStore.rememberDocument(fixtureSource))
+            const id = researchStore.createAiThread({title: "Guide", provider: "claude", model: "m", source: fixtureSource})
+            made.push(id)
+            researchStore.appendAiMessage(id, {role: "user", content: "Make a reading guide", display: "Reading Guide"})
+            researchStore.appendAiMessage(id, {role: "assistant", content: "Read section 1 first.\n<marks>\n<mark page=\"1\" type=\"result\" "
+                + "quote=\"Research finding 1.5: occlusion links observation to context.\">It links them.</mark>\n</marks>"})
+            const controller = createTemporaryObject(controllerComponent, null)
+            const panel = createTemporaryObject(panelComponent, scene, {controller: controller})
+            verify(controller.openThread(id))
+            const parts = controller.noteBlocks(controller.messages[1].content)
+            compare(parts.marks.length, 1)
+            compare(Number(parts.marks[0].page), 1)
+            verify(parts.text.indexOf("<marks>") < 0)
+            let card = null
+            tryVerify(function() { card = visualChild(panel, "aiMarksCard-1"); return !!card && card.visible })
         }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")

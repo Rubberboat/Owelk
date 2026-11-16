@@ -34,7 +34,7 @@ Popup {
         {command: "/files", title: "Panel: Toggle Files", enabled: true},
         {command: "/organize tabs", title: "Tabs: Organize with AI…", enabled: hasDocument},
         {command: "/ask library", title: "AI: Ask Your Library…", enabled: true},
-        {command: "/paper guide", title: "AI: Paper Guide for This Paper", keywords: "guide reading summary 가이드", enabled: hasDocument},
+        {command: "/reading guide", title: "AI: Reading Guide for This Paper", keywords: "guide paper guide reading marks 가이드", enabled: hasDocument},
         {command: "/document", title: "Panel: Toggle Document", enabled: true},
         {command: "/annotations", title: "Panel: Annotations of This Paper", enabled: hasDocument},
         {command: "/paper note", title: "Note: New Note about This Paper", enabled: hasDocument},

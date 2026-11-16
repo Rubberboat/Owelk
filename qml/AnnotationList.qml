@@ -24,9 +24,15 @@ Item {
     property string sortMode: researchStore.setting("annotations.sort", "page") === "type" ? "type" : "page"
     function setSortMode(mode) { sortMode = mode; researchStore.setSetting("annotations.sort", mode) }
     readonly property var kinds: ["draw", "highlight", "comment", "text", "image", "area"]
-    readonly property var kindNames: ({draw: "Pen", highlight: "Highlights", comment: "Comments", text: "Text", image: "Pictures", area: "Regions"})
+    readonly property var kindNames: ({draw: qsTr("Pen"), highlight: qsTr("Highlights"), comment: qsTr("Comments"), text: qsTr("Text"), image: qsTr("Pictures"), area: qsTr("Regions")})
+    // Whose marks to list: all, the reader's own ("mine") or a reading guide's ("ai"); offered once the AI marked
+    // this paper.
+    property string showing: ["mine", "ai"].indexOf(researchStore.setting("annotations.showing", "all")) >= 0 ? researchStore.setting("annotations.showing", "all") : "all"
+    function setShowing(value) { showing = value; researchStore.setSetting("annotations.showing", value) }
+    readonly property bool hasAiMarks: canvas.savedHighlights.some(function(h) { return !!h.aiOrigin })
     readonly property var notes: canvas.savedHighlights
         .filter(function(h) { return root.kinds.indexOf(h.kind) >= 0 })
+        .filter(function(h) { return !root.hasAiMarks || root.showing === "all" || (root.showing === "ai") === !!h.aiOrigin })
         .sort(function(a, b) {
             const byPlace = a.page - b.page || ((a.rectangles[0] || {}).y || 0) - ((b.rectangles[0] || {}).y || 0)
             return root.sortMode === "type" ? root.kinds.indexOf(a.kind) - root.kinds.indexOf(b.kind) || byPlace : byPlace
@@ -74,6 +80,22 @@ Item {
                 text: "Annotations" + (root.notes.length ? "  " + root.notes.length : "")
                 elide: Text.ElideRight
                 font.pixelSize: Theme.fontSmall; font.weight: Font.DemiBold; color: Theme.textSecondary
+            }
+            // All, Mine or AI: only on a paper the AI marked.
+            Button {
+                id: showingButton
+                objectName: "annotationShowing"
+                visible: root.hasAiMarks
+                flat: true; implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                text: ({all: qsTr("All"), mine: qsTr("Mine"), ai: qsTr("AI")})[root.showing]
+                ToolTip.visible: hovered; ToolTip.delay: 450; ToolTip.text: qsTr("Show all marks, yours, or the AI's")
+                onClicked: showingMenu.popup(showingButton, 0, showingButton.height)
+                Menu {
+                    id: showingMenu
+                    MenuItem { text: qsTr("All"); checkable: true; checked: root.showing === "all"; onTriggered: root.setShowing("all") }
+                    MenuItem { text: qsTr("Mine"); checkable: true; checked: root.showing === "mine"; onTriggered: root.setShowing("mine") }
+                    MenuItem { objectName: "annotationShowingAi"; text: qsTr("AI"); checkable: true; checked: root.showing === "ai"; onTriggered: root.setShowing("ai") }
+                }
             }
             TabBar {
                 objectName: "annotationSort"
@@ -141,6 +163,7 @@ Item {
                 quote: modelData.text || ""
                 body: modelData.body || ""
                 ink: modelData.color
+                ai: !!modelData.aiOrigin
                 headingIsPage: root.sortMode === "page"
                 // A heading above the first of each page (or of each kind, sorted by type).
                 heading: root.sortMode === "type"
@@ -198,6 +221,8 @@ Item {
         property string quote: ""
         property string body: ""
         property color ink: Theme.accent
+        // Made by a reading guide (an AI answer), not by the reader.
+        property bool ai: false
         property bool current: true
         property bool editing: false
         property alias field: editor
@@ -232,11 +257,25 @@ Item {
                 TapHandler { acceptedButtons: Qt.RightButton; enabled: card.noteId.length > 0; onTapped: noteMenu.popup() }
                 Menu {
                     id: noteMenu
-                    MenuItem { text: "Go to"; onTriggered: card.opened() }
-                    MenuItem { visible: card.kind !== "draw" && card.kind !== "image"; height: visible ? implicitHeight : 0; text: "Edit"; onTriggered: card.editRequested() }
-                    MenuItem { visible: card.body.length > 0; height: visible ? implicitHeight : 0; text: "Copy Text"; onTriggered: researchStore.copyText(card.body) }
+                    MenuItem { text: qsTr("Go to"); onTriggered: card.opened() }
+                    MenuItem { visible: card.kind !== "draw" && card.kind !== "image"; height: visible ? implicitHeight : 0; text: qsTr("Edit"); onTriggered: card.editRequested() }
+                    MenuItem { visible: card.body.length > 0; height: visible ? implicitHeight : 0; text: qsTr("Copy Text"); onTriggered: researchStore.copyText(card.body) }
+                    MenuItem {
+                        objectName: "askAboutAnnotation"
+                        visible: card.quote.length > 0 && (card.kind === "highlight" || card.kind === "comment"); height: visible ? implicitHeight : 0
+                        text: qsTr("Ask AI about This")
+                        onTriggered: root.canvas.markAiRequested(card.record)
+                    }
                     MenuSeparator {}
-                    MenuItem { objectName: "removeAnnotation"; text: "Delete"; palette.windowText: Theme.danger; onTriggered: card.removeRequested() }
+                    // A reading guide's marks go together (one undo brings them back).
+                    MenuItem {
+                        objectName: "removeAiMarks"
+                        visible: card.ai; height: visible ? implicitHeight : 0
+                        text: qsTr("Delete All Marks from This Guide")
+                        palette.windowText: Theme.danger
+                        onTriggered: { const origin = card.record.aiOrigin; Qt.callLater(function() { researchStore.removeAiMarks(origin) }) }
+                    }
+                    MenuItem { objectName: "removeAnnotation"; text: qsTr("Delete"); palette.windowText: Theme.danger; onTriggered: card.removeRequested() }
                 }
                 ColumnLayout {
                     id: inner
@@ -255,6 +294,13 @@ Item {
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                             font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                        }
+                        Label {
+                            objectName: "annotationAiTag"
+                            visible: card.ai
+                            Layout.alignment: Qt.AlignTop
+                            text: qsTr("AI")
+                            font.pixelSize: Theme.fontCaption; font.weight: Font.DemiBold; color: Theme.textTertiary
                         }
                     }
                     // What the mark is, for pen and pictures (and empty highlights); a small picture of it.
@@ -301,13 +347,17 @@ Item {
                             c.stroke()
                         }
                     }
-                    Label {
+                    // The note as written; one with math is drawn as Markdown (its line breaks kept) so the math shows.
+                    Text {
+                        objectName: "annotationBody-" + card.noteId
+                        readonly property bool math: /\$[^$\n]+\$|\$\$/.test(card.body)
                         visible: !card.editing && card.body.length > 0
                         Layout.fillWidth: true
-                        text: card.body
-                        textFormat: Text.PlainText
+                        text: !visible ? "" : math ? researchStore.markdownHtml(card.body.replace(/\n/g, "  \n"), Theme.accent, card.current ? Theme.text : Theme.textSecondary, Theme.fontBody) : card.body
+                        textFormat: math ? Text.RichText : Text.PlainText
                         wrapMode: Text.Wrap
                         color: card.current ? Theme.text : Theme.textSecondary
+                        font.pixelSize: Theme.fontBody
                     }
                     TextArea {
                         id: editor

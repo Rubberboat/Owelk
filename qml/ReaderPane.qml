@@ -172,10 +172,12 @@ Rectangle {
         }
         onAccepted: if (!researchStore.setReadingReminder(source, reminder.text)) researchStore.notify("Could not save the reading checkpoint.")
     }
+    // x-or-b's Reading Guide (it took the place of this fork's Paper Guide): an overview, the order to read the paper
+    // and marks for its key passages, in the AI panel.
     function paperGuide() {
         if (!canvas.ready) return
         activated()
-        aiRequested({action: "guide", scope: "paper", source: source, fresh: true, label: "Paper Guide"})
+        aiRequested({action: "guide", scope: "paper", source: source, page: 0, label: "Reading Guide"})
     }
     function translatePage() {
         activated()
@@ -200,6 +202,15 @@ Rectangle {
         if (!canvas.selectedText.length) return
         activated()
         aiRequested({attach: true, source: source, page: selectionPage(), selection: canvas.selectedText})
+    }
+    // A highlight or comment on words: the words and the comment join the conversation; a reading guide's mark goes
+    // to the chat that made it (AiController.attachText). What is sent to the AI is in English, as the rest.
+    function askAboutMark(mark) {
+        if (!mark || !mark.text) return
+        activated()
+        const lines = ["Marked on page " + (mark.page + 1) + ": " + mark.text]
+        if (mark.body) lines.push((mark.aiOrigin ? "Comment written by you (the AI) in the reading guide: " : "My comment on it: ") + mark.body)
+        aiRequested({attach: true, source: source, page: mark.page, selection: lines.join("\n\n"), origin: mark.aiOrigin || ""})
     }
     // A figure, table, algorithm or equation (ReferenceFinder): its image, named, joins the conversation.
     function askAboutObject(target) {
@@ -330,7 +341,7 @@ Rectangle {
     Menu {
         id: pageMenu
         objectName: "pageContextMenu"
-        MenuItem { objectName: "menuPaperGuide"; text: "Paper Guide with AI"; onTriggered: root.paperGuide() }
+        MenuItem { objectName: "menuPaperGuide"; text: "Reading Guide with AI"; onTriggered: root.paperGuide() }
         MenuItem { objectName: "menuTranslatePage"; text: "Translate This Page with AI"; onTriggered: root.translatePage() }
         MenuSeparator {}
         MenuItem { text: "Select All on Page"; onTriggered: canvas.selectPage(root.contextPage) }
@@ -509,7 +520,7 @@ Rectangle {
                         objectName: "readerMoreMenu"
                         MenuItem { objectName: "readingCheckpointAction"; text: "Reading Checkpoint…"; onTriggered: root.openReadingCheckpoint() }
                         MenuItem { text: "Reading Bar"; checkable: true; checked: canvas.readingBar; onTriggered: canvas.readingBar = !canvas.readingBar }
-                        MenuItem { objectName: "paperGuideAction"; text: "Paper Guide with AI"; onTriggered: root.paperGuide() }
+                        MenuItem { objectName: "paperGuideAction"; text: "Reading Guide with AI"; onTriggered: root.paperGuide() }
                         MenuSeparator {}
                         // Narrow panes: the annotation tools move here.
                         MenuItem { visible:readerToolbar.width<680;height:visible?implicitHeight:0;text:"Draw";onTriggered:root.setTool("draw") }
@@ -645,6 +656,7 @@ Rectangle {
                     root.activated()
                     root.aiRequested({attach: true, source: root.source, page: page, region: rect, label: label})
                 }
+                onMarkAiRequested: function(mark) { root.askAboutMark(mark) }
                 onRegionSelected: function(page, rect) {
                     captureMode = false
                     root.aiRequested({attach: true, source: root.source, page: page, region: rect, label: "Region"})

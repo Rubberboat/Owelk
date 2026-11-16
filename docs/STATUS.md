@@ -44,10 +44,14 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
-## 추가 단계 (2026-11-17): Paper Guide를 꺼내기 쉽게
+## 추가 단계 (2026-11-17): Reading Guide를 upstream 그대로 (from x-or-b's 4883602, af3c064, cde0687)
 
-- 이 포크의 Paper Guide with AI(연구 질문·핵심 방법·주요 결과·한계(저자 진술과 AI 추론 구분)·볼 그림과 표, 각 항목에 쪽 인용)를 upstream AI로 바꾼 뒤에도 그대로 쓰도록 연결하고, 찾기 쉽게 했습니다: AI 패널에서 논문 채팅을 새로 열면 첨부 줄에 Paper Guide 칩, AI 메뉴 Paper Guide with AI(⇧⌘G), 명령 팔레트 "/paper guide", 그리고 기존의 리더 More 메뉴·페이지 우클릭 메뉴.
-- 검증: tst_aitab 8개(칩과 요청 내용), PDF 리더 57개, AiTest의 guide 프롬프트 테스트. 실제 AI 답은 확인하지 못했습니다.
+- 주인장이 11월 16일 올린 Reading Guide로 이 포크의 Paper Guide를 바꿨습니다. 논문 개요와 읽는 순서(꼼꼼히 읽을 곳·훑을 곳)를 쓰고, 핵심 구절(주장·용어·방법·결과)에 표시와 짧은 설명을 제안하며, 큰 그림은 노트 제안 카드로 줍니다. 답 아래 표시 카드에서 고른 것만 Add로 형광펜+코멘트로 한 번에 추가되고, 한 번의 실행 취소나 Remove로 함께 빠집니다. 인용이 그 쪽(또는 앞뒤 쪽)에서 한 번만 찾아질 때만 붙고, 이미 표시된 곳은 덮지 않습니다.
+- Annotations 목록은 AI 표시에 꼬리표를 달고 내 것/AI 것만 걸러 볼 수 있고, 표시 우클릭 Ask AI about This는 그 가이드의 채팅으로 돌아갑니다. 코멘트 위에 마우스를 올리면 카드가 뜨고 수식이 있으면 그려집니다.
+- 여는 곳: 논문 채팅을 새로 열면 Reading Guide 버튼, AI 메뉴 Reading Guide with AI(⇧⌘G), 명령 팔레트 "/reading guide", 리더 More 메뉴·페이지 우클릭.
+- 저장소: 스키마 23(highlights.ai_origin, 어떤 답에서 온 표시인지). 여러 표시를 한 단계로 되돌리는 실행 취소(HistoryStep.more)도 upstream에서.
+- 이 포크의 예전 Paper Guide 프롬프트(다섯 섹션)는 지웠습니다.
+- 검증: AnnotationTest의 AI 표시 테스트 2개 포함 5개, AiTest 27개(readingEachPaperInFull은 한 번 실패 후 단독 4회 통과, 순서 의존 가능성), store_and_pdf 66, tst_aitab 9(가이드 버튼, 표시 카드), PDF 리더 57. 실제 AI 답과 화면은 확인하지 못했습니다.
 
 ## 추가 단계 (2026-11-16): 다 읽은 논문 세 줄 정리 (from x-or-b's 17a0254)
 

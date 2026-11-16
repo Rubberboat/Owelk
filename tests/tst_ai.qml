@@ -489,6 +489,142 @@ Item {
             compare(c.tool, "")
             compare(ai.images.length, 0)
         }
+        function test_9y5_aReadingGuidesMarksGoOnThePaperOnlyOnAdd() {
+            verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key")); researchStore.ai.giveConsent("claude")
+            const ai = findChild(workspace, "aiController")
+            // What a model wrote is read with care: no page or too few words are left out, an unknown kind is a claim.
+            const parts = ai.noteBlocks('Guide.\n\n<marks>\n<mark page="2" type="term" quote="A &quot;quoted&quot; phrase, long enough">Means $x$.</mark>\n'
+                                        + '<mark page="0" type="claim" quote="page zero is not a page">x</mark>\n<mark page="3" type="claim" quote="short">x</mark>\n'
+                                        + '<mark page="4" type="odd" quote="an unknown kind becomes a claim">Plain.</mark>\n</marks>')
+            compare(parts.text, "Guide.")
+            compare(parts.marks.length, 2)
+            compare(parts.marks[0].quote, 'A "quoted" phrase, long enough')
+            compare(parts.marks[0].type, "term")
+            compare(parts.marks[1].type, "claim")
+            verify(parts.plain.indexOf("- p. 2 · “A \"quoted\" phrase, long enough” — Means $x$.") >= 0)
+            const writing = ai.noteBlocks("Text <marks>\n<mark page=\"1\"")
+            compare(writing.text, "Text")
+            compare(writing.preparingMarks, true)
+            // Reading Guide: an overview, then a card of marks; nothing is on the paper before Add.
+            workspace.openDocument(fixtureSource)
+            const c = canvas()
+            const fromAi = function() { return c.savedHighlights.filter(function(h) { return !!h.aiOrigin }) }
+            workspace.aiVisible = true
+            workspace.showAi()
+            // With no chat open yet, the button is about the paper in the reader.
+            ai.showThreads()
+            let guide = null
+            tryVerify(function() { const p = panel(); guide = findChild(p, "aiReadingGuide"); return p.width > 0 && guide !== null && guide.visible }, 10000)
+            waitForPolish(panel())
+            mouseClick(guide)
+            compare(ai.error, "")
+            tryVerify(function() { return !ai.streaming && ai.messages.length >= 2 }, 10000)
+            compare(ai.error, "")
+            const at = ai.messages.length - 1, thread = ai.threadId
+            compare(ai.messages[at - 1].display, "Reading Guide")
+            let card = null
+            tryVerify(function() { card = findChild(panel(), "aiMarksCard-" + at); return card !== null && card.visible })
+            compare(card.marks.length, 2)
+            compare(fromAi().length, 0)
+            findChild(card, "aiMarksAdd").clicked()
+            tryVerify(function() { return fromAi().length === 1 }, 10000)
+            const mark = fromAi()[0]
+            compare(mark.aiOrigin, ai.markOrigin(at))
+            compare(mark.color, researchStore.aiMarkColor("result"))
+            tryCompare(card, "onPaper", 1)
+            compare(card.statusOf(0), "added")
+            compare(card.statusOf(1), "missing")
+            // Its comment's card draws the math.
+            let marker = null
+            tryVerify(function() { marker = findChild(c, "commentMarker-" + mark.id + "-0"); return marker !== null && marker.visible })
+            mouseMove(marker, marker.width / 2, marker.height / 2)
+            tryVerify(function() { return findChild(c, "markTip").visible })
+            verify(findChild(c, "markTipText").text.indexOf("image://math/") >= 0)
+            mouseMove(c, 5, 5)
+            tryVerify(function() { return !findChild(c, "markTip").visible })
+            // A comment without math shows as written: its line breaks, * and _ stay.
+            verify(researchStore.updateHighlight(mark.id, mark.color, "Line one *stays*\nline_two"))
+            tryVerify(function() { return c.savedHighlights.some(function(h) { return h.id === mark.id && h.body.indexOf("Line one") === 0 }) }, 10000)
+            tryVerify(function() { marker = findChild(c, "commentMarker-" + mark.id + "-0"); return marker !== null && marker.visible })
+            mouseMove(marker, marker.width / 2, marker.height / 2)
+            tryVerify(function() { return findChild(c, "markTip").visible })
+            compare(findChild(c, "markTipText").textFormat, Text.PlainText)
+            compare(findChild(c, "markTipText").text, "Line one *stays*\nline_two")
+            mouseMove(c, 5, 5)
+            // Remove takes them off together; one undo brings them back.
+            findChild(card, "aiMarksRemove").clicked()
+            tryVerify(function() { return fromAi().length === 0 }, 10000)
+            tryCompare(card, "onPaper", 0)
+            verify(researchStore.undo(fixtureSource))
+            tryVerify(function() { return fromAi().length === 1 }, 10000)
+            // Asked about from the page, the mark goes to the guide's chat with its words and comment.
+            ai.newThread(fixtureSource)
+            verify(ai.threadId !== thread)
+            c.markAiRequested(fromAi()[0])
+            tryCompare(ai, "threadId", thread)
+            verify(ai.spec.selection.indexOf("Research finding 1.5") >= 0)
+            verify(ai.spec.selection.indexOf("Comment written by you (the AI) in the reading guide: Line one") >= 0)
+            ai.detach("selection")
+        }
+        function test_9y_aNoteProposedByTheAiChangesOnlyOnApply() {
+            verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key")); researchStore.ai.giveConsent("claude")
+            const note = researchStore.createNote("Draft", "old body\n")
+            const ai = findChild(workspace, "aiController")
+            workspace.showAi()
+            ai.newThread("")
+            ai.attachNote(note)
+            verify(ai.attachments.some(function(a) { return a.kind === "note" && a.label.indexOf("Draft") >= 0 }))
+            verify(ai.send("Rewrite my note more clearly"))
+            tryCompare(ai, "streaming", false, 10000)
+            const at = ai.messages.length - 1
+            verify(ai.messages[at].content.indexOf("<note_update") >= 0)
+            compare(ai.messages[at - 1].context.notes, ["Draft"])
+            // The answer shows its words and a card; the note is untouched until Apply.
+            const p = panel()
+            let card = null
+            tryVerify(function() { card = findChild(p, "aiNoteCard-" + at + "-0"); return card !== null && card.visible })
+            verify(findChild(p, "aiMessage-" + at).text.indexOf("note_update") < 0)
+            compare(findChild(card, "aiNoteTitle").text, "Draft \u2192 Rewritten", "the note that will change, by its name now")
+            compare(researchStore.note(note).body, "old body\n")
+            findChild(card, "aiNoteApply").clicked()
+            compare(researchStore.note(note).body, "# Rewritten\n\nNew body.")
+            compare(researchStore.note(note).title, "Rewritten")
+            verify(!!ai.appliedNotes[ai.noteKey(at, 0)])
+            // Undo puts the note back as it was.
+            findChild(card, "aiNoteUndo").clicked()
+            compare(researchStore.note(note).body, "old body\n")
+            compare(researchStore.note(note).title, "Draft")
+            // A new note is created only on Create Note, linked to the conversation.
+            verify(ai.send("Write a new note about it"))
+            tryCompare(ai, "streaming", false, 10000)
+            const next = ai.messages.length - 1
+            tryVerify(function() { card = findChild(p, "aiNoteCard-" + next + "-0"); return card !== null && card.visible })
+            const count = researchStore.notes(false).length
+            findChild(card, "aiNoteApply").clicked()
+            compare(researchStore.notes(false).length, count + 1)
+            const made = ai.appliedNotes[ai.noteKey(next, 0)].noteId
+            compare(researchStore.note(made).title, "Fresh note")
+            verify(researchStore.note(made).body.indexOf("A fresh note.") === 0)
+            verify(researchStore.note(made).body.indexOf("owelk://ai/" + ai.threadId) > 0)
+            // Plain answers carry no card.
+            compare(ai.noteBlocks("Just text.").notes.length, 0)
+            compare(ai.noteBlocks("Partly <note_new title=\"x\">still").preparing, true)
+            // The card opens the note; the note's own AI button attaches it to a chat.
+            findChild(card, "aiNoteOpen").clicked()
+            tryVerify(function() { const g = Tree.find(workspace.documents.tree, workspace.documents.activeGroup); const t = g.tabs.find(function(x) { return x.id === g.activeTab }); return t.kind === "note" && t.noteId === made })
+            ai.newThread("")
+            let button = null
+            tryVerify(function() {
+                const pane = visualChild(workspace.documents.groupView(workspace.documents.activeGroup), "notePane")
+                button = pane && pane.noteId === made ? visualChild(pane, "noteAskAiButton") : null
+                return button !== null && button.visible
+            }, 5000)
+            button.clicked()
+            tryVerify(function() { return (ai.spec.noteIds || []).indexOf(made) >= 0 })
+            verify(workspace.aiVisible)
+            // Gone for good: the Trash is counted by later test files.
+            for (const id of [note, made]) { researchStore.deleteNote(id); researchStore.purgeNote(id) }
+        }
         function test_9z_organizeTabsAppliesOnlyOnApply() {
             verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key"))
             researchStore.ai.provider = "claude"

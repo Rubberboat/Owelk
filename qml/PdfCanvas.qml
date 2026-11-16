@@ -181,6 +181,13 @@ Item {
             text: "Copy Text"; onTriggered: researchStore.copyText(root.editingMark.text)
         }
         MenuItem {
+            objectName: "askAboutMark"
+            visible: !!root.editingMark && !!root.editingMark.text && (root.editingMark.kind === "highlight" || root.editingMark.kind === "comment")
+            height: visible ? implicitHeight : 0
+            text: qsTr("Ask AI about This")
+            onTriggered: root.markAiRequested(root.editingMark)
+        }
+        MenuItem {
             objectName: "askAboutRegion"
             visible: !!root.editingMark && root.editingMark.kind === "area"; height: visible ? implicitHeight : 0
             text: "Ask AI about This Region"
@@ -260,6 +267,8 @@ Item {
     signal regionSelected(int page, rect normalizedRegion)
     // Ask AI on a figure, table or equation preview: its region with the caption (page-relative).
     signal figureAiRequested(int page, rect normalizedRegion, string label)
+    // A highlight or comment on words, to ask the AI about (with its comment; a reading guide's in its own chat).
+    signal markAiRequested(var mark)
 
     // Previous and next page (Cmd+[ / Cmd+], the toolbar arrows and the mouse's side buttons).
     function previousPage() { if (ready && currentPage > 0) jump(currentPage - 1, 0, 0) }
@@ -1088,9 +1097,17 @@ Item {
                                 IconButton {
                                     objectName: "commentMarker-" + persistentMark.modelData.id + "-" + index
                                     visible: index === 0 && (!!persistentMark.modelData.body && persistentMark.modelData.kind !== "text")
-                                    icon.name: "comment"; description: persistentMark.modelData.body || ""
+                                    icon.name: "comment"
+                                    // The comment shows in a card (markTip) with its Markdown and math, not as a plain tip.
+                                    Accessible.name: persistentMark.modelData.body || ""
                                     anchors.right: parent.right; y: -height / 2
-                                    onClicked: root.editRequested(persistentMark.modelData, null)
+                                    onHoveredChanged: {
+                                        if (hovered) {
+                                            const at = mapToItem(root, width / 2, height)
+                                            root.markTip = {mark: persistentMark.modelData, x: at.x, y: at.y}
+                                        } else if (root.markTip && root.markTip.mark.id === persistentMark.modelData.id) root.markTip = null
+                                    }
+                                    onClicked: { root.markTip = null; root.editRequested(persistentMark.modelData, null) }
                                 }
                             }
                         }
@@ -1749,6 +1766,48 @@ Item {
         }
     }
     Timer { id: previewHide; interval: 250; onTriggered: if (!previewHover.hovered) root.linkPreview = null }
+    // A comment's card while the pointer is on its marker: the comment as written, Markdown and math drawn; a reading
+    // guide's says that the AI wrote it.
+    property var markTip: null
+    Rectangle {
+        id: markTipCard
+        objectName: "markTip"
+        visible: root.markTip !== null && root.linkPreview === null
+        z: 58
+        readonly property var mark: root.markTip ? root.markTip.mark : ({})
+        width: Math.min(360, Math.max(markTipAi.visible ? markTipAi.implicitWidth : 0, markTipText.contentWidth) + 20)
+        height: Math.min(320, markTipColumn.implicitHeight + 14)
+        x: root.markTip ? Math.max(8, Math.min(root.width - width - 8, root.markTip.x - width / 2)) : 0
+        y: root.markTip ? (root.markTip.y + 6 + height < root.height ? root.markTip.y + 6 : Math.max(8, root.markTip.y - height - 30)) : 0
+        clip: true
+        radius: Theme.radius
+        color: Theme.raised
+        border.color: Theme.border
+        Column {
+            id: markTipColumn
+            x: 10; y: 7
+            spacing: 3
+            Label {
+                id: markTipAi
+                visible: !!markTipCard.mark.aiOrigin
+                text: qsTr("AI comment")
+                font.pixelSize: Theme.fontCaption; font.weight: Font.DemiBold; color: Theme.textTertiary
+            }
+            // As written (line breaks, * and _ kept); with math, drawn as Markdown with its line breaks.
+            Text {
+                id: markTipText
+                objectName: "markTipText"
+                readonly property string body: markTipCard.mark.body || ""
+                readonly property bool math: /\$[^$\n]+\$|\$\$/.test(body)
+                width: 340
+                wrapMode: Text.Wrap
+                textFormat: math ? Text.RichText : Text.PlainText
+                text: !markTipCard.visible ? "" : math ? researchStore.markdownHtml(body.replace(/\n/g, "  \n"), Theme.accent, Theme.text, Theme.fontSmall) : body
+                color: Theme.text
+                font.pixelSize: Theme.fontSmall
+            }
+        }
+    }
     Rectangle {
         id: symbolTip
         objectName: "symbolHint"

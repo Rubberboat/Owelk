@@ -371,6 +371,19 @@ public:
     Q_INVOKABLE bool canExportAnnotatedPdf() const;
     Q_INVOKABLE int loadHighlights(const QUrl &source);
     Q_INVOKABLE bool removeHighlight(const QString &id);
+    // An eraser's swipe: these annotations go together, quietly, and one undo brings them all back. Returns how
+    // many went.
+    Q_INVOKABLE int eraseAnnotations(const QStringList &ids, const QString &label = QStringLiteral("Erase"));
+    // Marks an AI answer proposed (a reading guide): {page (0-based), quote, color, body} each, kept as highlights
+    // with comments on the paper, together (one undo). origin is "threadId/messageId", the answer they came from.
+    // A quote is kept only where its whole words are found once on that page (or the page before or after) and do
+    // not overlap a mark already there. Answered through aiMarksAdded.
+    Q_INVOKABLE void addAiMarks(const QUrl &source, const QString &origin, const QVariantList &marks);
+    // The marks that answer made that are still on the paper, and taking them off together (one undo).
+    Q_INVOKABLE QStringList aiMarks(const QString &origin) const;
+    Q_INVOKABLE int removeAiMarks(const QString &origin);
+    // The ink for a kind of passage a reading guide marks: claim, term, method or result.
+    Q_INVOKABLE static QString aiMarkColor(const QString &type);
     // Undo/redo the last annotation change in this document (Cmd+Z, Cmd+Shift+Z).
     Q_INVOKABLE bool undo(const QUrl &source) { return replay(source, false); }
     Q_INVOKABLE bool redo(const QUrl &source) { return replay(source, true); }
@@ -455,6 +468,8 @@ signals:
     void highlightsLoaded(int request, const QUrl &source, const QVariantList &highlights, const QString &error,
         const QString &fingerprint, int hidden);
     void annotationFinished(bool success, const QString &id);
+    // results: one {status: added | missing | overlap, id} for each mark asked, in order; error when none could be.
+    void aiMarksAdded(const QString &origin, const QVariantList &results, const QString &error);
     void recentDocumentsChanged();
     void busyChanged();
     void printingChanged();
@@ -549,6 +564,8 @@ private:
     struct HistoryStep {
         QString id, label;
         QVariantMap before, after;
+        // More annotations changed in the same step (a reading guide's marks, an eraser's swipe): {id, before, after}.
+        QVariantList more;
     };
     QHash<QString, QList<HistoryStep>> m_undo, m_redo;
     bool m_replaying = false;

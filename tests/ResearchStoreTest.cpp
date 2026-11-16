@@ -1047,7 +1047,7 @@ private slots:
             WorkerConnection db(mac.dataDirectory() + "/owelk.sqlite3", true);
             QSqlQuery version(db.db);
             QVERIFY(version.exec("PRAGMA user_version") && version.next());
-            QCOMPARE(version.value(0).toInt(), 22);
+            QCOMPARE(version.value(0).toInt(), 23);
         }
         auto *forYou = qobject_cast<ForYou *>(mac.forYou());
         const auto odometry = mac.createCollection("Odometry");
