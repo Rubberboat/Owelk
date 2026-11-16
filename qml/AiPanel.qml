@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs as Native
 import "Platform.js" as Platform
+import "WorkspaceTree.js" as Tree
 
 // Dock panel for the AI: the open chat and the composer with the model menu. Saved chats are in the
 // Threads panel (ThreadsPanel.qml), which the button at the top opens.
@@ -29,7 +30,55 @@ Item {
     // Opened to ask about something just attached (or a new thread): the question box is ready. Not on a touch
     // screen, where it would raise the keyboard each time the panel comes back (an iPad turned upright); asking
     // still focuses it (focusRequested).
-    Component.onCompleted: if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
+    Component.onCompleted: {
+        if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
+        acceptTabs()
+    }
+    // This fork (not in x-or-b's): a chat tab dragged back onto the AI panel comes back into it. The panel opens
+    // that chat and the tab closes. The panel takes tabs only as a dock panel (not as a chat tab itself), and only
+    // chat tabs; registered with the document area as the tab lists are (DocumentWorkspace.addDropHandler).
+    property var tabArea: null
+    function acceptTabs() {
+        const area = !inTab && c && c.workspace ? c.workspace : null
+        if (area === tabArea) return
+        if (tabArea) tabArea.removeDropHandler(root)
+        tabArea = area
+        if (area) area.addDropHandler(root)
+    }
+    onCChanged: acceptTabs()
+    onInTabChanged: acceptTabs()
+    Component.onDestruction: if (tabArea) tabArea.removeDropHandler(root)
+    function claimDrop(id, x, y) {
+        if (!visible || inTab || !tabArea) return null
+        const p = root.mapFromItem(null, x, y)
+        if (p.x < 0 || p.y < 0 || p.x > width || p.y > height) return null
+        const strip = Tree.owner(tabArea.tree, id)
+        const tab = strip ? strip.tabs.find(function(t) { return t.id === id }) : null
+        return tab && tab.kind === "ai" ? {handler: root, threadId: tab.threadId} : null
+    }
+    function dropTab(id, target) {
+        if (!c || !c.openThread(target.threadId)) return
+        tabArea.closeTab(id)
+        focusQuestion()
+    }
+    readonly property bool tabOver: !!tabArea && !!tabArea.dropTarget && tabArea.dropTarget.handler === root
+    // Where a chat tab held over the panel would go.
+    Rectangle {
+        objectName: "aiTabDropHint"
+        visible: root.tabOver
+        anchors.fill: parent; anchors.margins: 4
+        z: 50
+        radius: Theme.radiusLarge
+        color: Theme.mix(Theme.window, Theme.accent, .08)
+        border.width: 2; border.color: Theme.accent
+        Label {
+            anchors.centerIn: parent
+            width: parent.width - 32
+            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            text: qsTr("Drop to open the chat here")
+            color: Theme.accent; font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold
+        }
+    }
     // The reader's turn: an accent bubble that hugs its text, with room on the left like a messenger.
     component Bubble: Rectangle {
         property alias text: bubbleText.text

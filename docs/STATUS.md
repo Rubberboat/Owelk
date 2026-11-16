@@ -44,6 +44,11 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-16): 채팅 탭을 AI 패널로 되돌리기 (이 포크에만)
+
+- 탭으로 꺼낸 AI 채팅을 AI 패널 위로 끌면 "Drop to open the chat here" 표시가 뜨고, 놓으면 패널에서 그 채팅이 열리고 탭은 닫힙니다. 채팅 탭만 받고(논문 탭은 아님), 보이는 AI 패널만 받습니다(채팅 탭 안의 화면은 받지 않음). upstream에는 없는 기능입니다.
+- 검증: tst_aitabback 4개(ctest ai_chat_tab_back_ui). 같이 CMake에서 빠져 있던 ai_chat_tab_ui, ai_chat_tabs_workspace_ui, ai_threads_ui를 다시 등록했습니다(모두 통과). 실제 마우스 끌기는 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-16): AI를 upstream(x-or-b) 그대로 (upstream/main 2d606ee)
 
 - 답을 만드는 C++(src/ai: AiService, AiProviders, AiContext, ChatGptAccount, Keychain)과 AI 화면(AiController, AiPanel, AiRuns, AiTab, ThreadsPanel, AiNotice, AiNames)을 upstream 것으로 바꿨습니다. 그래서 upstream처럼: 대기 질문과 Send now, 질문 다시 묻기·고치기·갈래 만들기, 첫 답으로 채팅 이름 짓기, 다음 질문 제안, 노트 제안 카드, 여러 논문 개요와 "논문마다 끝까지 읽기", 웹 검색, ChatGPT로 로그인(Settings › AI), 표 위를 끌 때 글자 굵어짐 고침, 패널과 탭이 같은 답을 함께 보여 줌(AiRuns), 채팅을 분할 칸으로 끌어다 놓기, 채팅 탭이 옆 논문을 따라감.

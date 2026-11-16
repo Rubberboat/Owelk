@@ -45,3 +45,9 @@ Commits not listed below are undecided.
 | 959f08e (CI part) | Only its test change was taken (a5c53df). |
 | 8c4b564, aeb7218, 777fc77 (focus mode, app icon) | Only the desktop pet's window, service and settings were taken; this fork has its own reading focus. |
 | Picture theme colours (Theme.cpp's picture palette, ImagePalette) | 2026-11-05: the picture shows behind Home, around and through the pages; the interface keeps its theme's colours. |
+
+## This fork only
+
+| Here | What |
+|---|---|
+| (this commit) | A chat tab dragged back onto the AI panel opens there and the tab closes (AiPanel.claimDrop/dropTab); upstream only drags chats out of the panel. |
