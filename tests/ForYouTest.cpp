@@ -2,6 +2,11 @@
 #include "ForYou.h"
 #include "ResearchStore.h"
 #include "WorkerConnection.h"
+#include <QBuffer>
+#include <QPdfWriter>
+#include <QPainter>
+#include <QSqlError>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -209,3 +214,55 @@ void ForYouTest::collectDeduplicateAndFilterBothFollows()
     QCOMPARE(service->items().size(), 1); // Existing papers remain available during an outage.
 }
 QTEST_MAIN(ForYouTest)
+
+// Open in Reader (and Open in New Tab) from For You: the paper is added as Add adds it and then opens; several added
+// at once do not open.
+void ForYouTest::openingAPaperAddsItThenOpensIt()
+{
+    QTemporaryDir dir;
+    QString error;
+    OpenAlexServer server;
+    {
+        QBuffer buffer(&server.body);
+        server.body.clear();
+        buffer.open(QIODevice::WriteOnly);
+        QPdfWriter writer(&buffer);
+        QPainter painter(&writer);
+        painter.drawText(QPointF(100, 100), "Fresh Paper");
+    }
+    QVERIFY(server.body.startsWith("%PDF"));
+    ResearchStore store(dir.path());
+    QVERIFY2(store.initialize(&error), qPrintable(error));
+    QVERIFY(store.setSetting("library.keepPdfs", "1"));
+    auto *service = qobject_cast<ForYou *>(store.forYou());
+    {
+        WorkerConnection db(dir.filePath("owelk.sqlite3"), false);
+        QSqlQuery query(db.db);
+        for (const QString &id : {"p1", "p2", "p3"}) {
+            query.prepare("INSERT INTO foryou_items(id,state,paper,found_at) VALUES(?,'new',?,?)");
+            query.addBindValue(id);
+            query.addBindValue(QString::fromUtf8(QJsonDocument(QJsonObject{{"title", "Fresh Paper " + id},
+                {"pdf", server.base() + "/" + id + ".pdf"}}).toJson(QJsonDocument::Compact)));
+            query.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+            QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+        }
+    }
+    service->reload();
+    QCOMPARE(service->items().size(), 3);
+    QSignalSpy added(service, &ForYou::addedToLibrary);
+    // Open in New Tab: added, then told to open in a tab of its own.
+    service->open("p1", true);
+    QTRY_COMPARE_WITH_TIMEOUT(added.count(), 1, 10000);
+    QCOMPARE(added[0][0].toString(), QString("p1"));
+    QVERIFY(added[0][1].toUrl().isLocalFile());
+    QVERIFY(QFileInfo::exists(added[0][1].toUrl().toLocalFile()));
+    QCOMPARE(added[0][2].toBool(), true);
+    QCOMPARE(added[0][3].toBool(), true);
+    QCOMPARE(store.libraryDocuments().size(), 1);
+    // Several at once: added, none opened.
+    service->add({"p2", "p3"});
+    QTRY_COMPARE_WITH_TIMEOUT(added.count(), 3, 10000);
+    QCOMPARE(added[1][2].toBool(), false);
+    QCOMPARE(added[2][2].toBool(), false);
+    QCOMPARE(service->items().size(), 0);
+}

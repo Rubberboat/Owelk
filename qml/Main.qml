@@ -197,7 +197,17 @@ ApplicationWindow {
         homeVisible = false
         documents.openWeb(address, true, "", true)
     }
-    Connections { target: researchStore.forYou; function onWebRequested(address) { window.openForYouPage(address) } }
+    Connections {
+        target: researchStore.forYou
+        function onWebRequested(address) { window.openForYouPage(address) }
+        // A paper added from For You on its own opens at once (not several added together).
+        function onAddedToLibrary(id, source, open, newTab) {
+            if (!open || window.restoreFailed) return
+            window.homeVisible = false
+            if (newTab) documents.openDocument(researchStore.resolvedSource(source), undefined, true)
+            else window.openDocument(source)
+        }
+    }
     // The Document panel's Annotations view (the reader toolbar button opens and closes it).
     function toggleAnnotations() {
         const wasFocused = focusedReading

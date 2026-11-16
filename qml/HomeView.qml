@@ -46,6 +46,12 @@ Rectangle {
     signal webRequested(string url)
     // A For You paper's page, in a tab that gives way to the PDF downloaded there.
     signal forYouPageRequested(string url)
+    // Open in Reader from For You: added as Add does, then opened (in a new tab when asked); with no free PDF, its page.
+    function readForYou(paper, newTab) {
+        const forYou = researchStore.forYou
+        if (!paper.hasPdf) { forYou.expect(paper.id); root.forYouPageRequested(paper.url); return }
+        forYou.open(paper.id, !!newTab)
+    }
     signal documentChosen(url source, var position)
     signal resultChosen(var result)
     // A Settings page to open (For You's gear and hint).
@@ -382,6 +388,11 @@ Rectangle {
                                 rightPadding: actions.width + 12
                                 // Opens in Library › For You, the whole abstract shown (a web page takes a while).
                                 onClicked: root.libraryFilterRequested({view: "foryou", open: modelData.id})
+                                onDoubleClicked: root.readForYou(modelData, false)
+                                TapHandler {
+                                    acceptedButtons: Qt.RightButton
+                                    onTapped: function(point) { homeForYouMenu.paper = suggestion.modelData; homeForYouMenu.popup(suggestion, point.position.x, point.position.y) }
+                                }
                                 readonly property string details: [modelData.authors, modelData.date, modelData.sourceName].filter(function(t) { return t && t.length }).join("  ·  ")
                                 ToolTip.visible: hovered; ToolTip.delay: 700
                                 ToolTip.text: details + ((modelData.abstract || "").length ? "\n\n" + modelData.abstract.slice(0, 600) : "")
@@ -397,14 +408,22 @@ Rectangle {
                                         color: suggestion.modelData.why ? Theme.textSecondary : Theme.textTertiary
                                     }
                                 }
-                                // Add and Dismiss on hover (Adding… while the PDF comes).
+                                // Open in Reader in sight; Add and Dismiss on hover (Adding… while the PDF comes).
                                 Row {
                                     id: actions
+                                    readonly property bool hovering: suggestion.hovered || suggestion.adding || homeRead.hovered
                                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 2
-                                    opacity: suggestion.hovered || suggestion.adding ? 1 : 0
                                     Label { visible: suggestion.adding; anchors.verticalCenter: parent.verticalCenter; text: "Adding…"; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary }
                                     IconButton {
+                                        id: homeRead
+                                        objectName: "homeForYouRead-" + suggestion.index
+                                        visible: !suggestion.adding && suggestion.modelData.hasPdf
+                                        icon.name: "open"; description: "Open in Reader (adds it to the Library)"
+                                        onClicked: root.readForYou(suggestion.modelData, false)
+                                    }
+                                    IconButton {
+                                        opacity: actions.hovering ? 1 : 0
                                         objectName: "homeForYouAdd-" + suggestion.index
                                         visible: !suggestion.adding
                                         icon.name: suggestion.modelData.hasPdf ? "download" : "external"
@@ -412,6 +431,7 @@ Rectangle {
                                         onClicked: suggestion.modelData.hasPdf ? forYouBox.forYou.add([suggestion.modelData.id]) : (forYouBox.forYou.expect(suggestion.modelData.id), root.forYouPageRequested(suggestion.modelData.url))
                                     }
                                     IconButton {
+                                        opacity: actions.hovering ? 1 : 0
                                         objectName: "homeForYouDismiss-" + suggestion.index
                                         visible: !suggestion.adding
                                         icon.name: "close"; description: "Dismiss"
@@ -551,5 +571,16 @@ Rectangle {
         objectName: "recentPaperMenu"
         recent: true
         onOpenRequested: function(source, position) { root.documentChosen(source, position) }
+    }
+    Menu {
+        id: homeForYouMenu
+        objectName: "homeForYouMenu"
+        property var paper: ({})
+        MenuItem { text: homeForYouMenu.paper.hasPdf ? "Open in Reader" : "Open Its Page"; onTriggered: root.readForYou(homeForYouMenu.paper, false) }
+        MenuItem { visible: !!homeForYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Open in New Tab"; onTriggered: root.readForYou(homeForYouMenu.paper, true) }
+        MenuItem { text: "Show in For You"; onTriggered: root.libraryFilterRequested({view: "foryou", open: homeForYouMenu.paper.id}) }
+        MenuSeparator {}
+        MenuItem { visible: !!homeForYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Add to Library"; onTriggered: researchStore.forYou.add([homeForYouMenu.paper.id]) }
+        MenuItem { text: "Dismiss"; onTriggered: researchStore.forYou.dismiss([homeForYouMenu.paper.id]) }
     }
 }

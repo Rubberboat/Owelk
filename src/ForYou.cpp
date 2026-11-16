@@ -1082,6 +1082,7 @@ void ForYou::add(const QStringList &ids)
         }
         m_adding << id;
         m_addQueue << id;
+        if (ids.size() == 1) m_openWhenAdded.insert(id);
     }
     if (pageOnly)
         m_store->notify(QString(pageOnly == 1 ? ui("1 paper has no free PDF; open its page from the list.")
@@ -1089,6 +1090,13 @@ void ForYou::add(const QStringList &ids)
                 .arg(pageOnly));
     emit addingChanged();
     if (idle) addNext();
+}
+
+void ForYou::open(const QString &id, bool newTab)
+{
+    if (newTab) m_openInNewTab.insert(id);
+    else m_openInNewTab.remove(id);
+    add({id});
 }
 
 void ForYou::addNext()
@@ -1267,6 +1275,8 @@ void ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
     const auto url = m_store->paperWithFile(file, hash);
     if (url.isValid() && !url.isEmpty()) finishDetails(paper, url);
     const auto id = paper.value("id").toString();
+    const bool open = m_openWhenAdded.remove(id);
+    const bool newTab = m_openInNewTab.remove(id);
     // Off the list; once more a moment later should the library be busy (syncing) just then.
     if (!exec("UPDATE foryou_items SET state='added',paper='{}',score=NULL,why=NULL WHERE id=?", {id}))
         QTimer::singleShot(1500, this, [this, id] {
@@ -1275,4 +1285,5 @@ void ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
         });
     load();
     m_store->notify(QString(ui("Added “%1” to the Library.")).arg(paper.value("title").toString()));
+    emit addedToLibrary(id, url.isValid() && !url.isEmpty() ? url : file, open, newTab);
 }

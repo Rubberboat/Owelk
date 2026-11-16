@@ -92,8 +92,11 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void dismiss(const QStringList &ids);
     // Downloads each paper's PDF into the Library (into its collection when it came from one). A paper
-    // with no PDF to fetch opens its page instead (webRequested).
+    // with no PDF to fetch opens its page instead (webRequested). One paper added alone opens once it is
+    // there (addedToLibrary with open); several at once do not.
     Q_INVOKABLE void add(const QStringList &ids);
+    // Open in Reader (or in a new tab): the paper is added as Add does and opens once it is in the Library.
+    Q_INVOKABLE void open(const QString &id, bool newTab = false);
     // The AI scores the papers not yet explained (0-100, most relevant first) and gives each one sentence on
     // why (score, why), from what is followed. Done after each check when forYou.ai is on.
     Q_INVOKABLE void explain();
@@ -118,6 +121,8 @@ signals:
     void previewReady(const QString &id, const QUrl &file);
     void previewFailed(const QString &id, const QString &why);
     void webRequested(const QUrl &url);
+    // A paper is in the Library now (source: its PDF there); open: it was added alone, to be read now.
+    void addedToLibrary(const QString &id, const QUrl &source, bool open, bool newTab);
     void entitiesFound(const QString &name, const QString &kind, const QVariantList &entities, const QString &error);
     void entitySearchStateChanged();
     void peopleFound(const QString &name, const QVariantList &people, const QString &error);
@@ -190,6 +195,8 @@ private:
     QVariantList m_found;
     QStringList m_adding;
     QStringList m_addQueue;
+    // Papers added alone, opened once they are in the Library.
+    QSet<QString> m_openWhenAdded, m_openInNewTab;
     // Papers Add sent to the browser (the direct download failed), finished when they reach the Library.
     QHash<QString, QVariantMap> m_viaBrowser;
     QString m_previewing;

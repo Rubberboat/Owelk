@@ -171,6 +171,12 @@ Rectangle {
     }
     // Its page, in a tab that gives way to the PDF downloaded there (which then gets Add's details).
     function openForYouPage(paper) { forYou.expect(paper.id); root.webRequested(paper.url) }
+    // Open in Reader: added as Add does, then opened there (in a new tab when asked); a paper with no free PDF opens
+    // its page instead.
+    function readForYou(paper, newTab) {
+        if (!paper.hasPdf) { openForYouPage(paper); return }
+        forYou.open(paper.id, !!newTab)
+    }
     function addForYou(ids) { const list = ids.slice(); setSelecting(false); forYou.add(list) }
     function dismissForYou(ids) { const list = ids.slice(); setSelecting(false); forYou.dismiss(list) }
     // A Settings page (For You's gear), and a paper's page to read in a web tab.
@@ -711,6 +717,11 @@ Rectangle {
                         highlighted: chosen
                         rightPadding: found.open ? 12 : forYouActions.width + 12
                         onClicked: root.forYouClicked(index)
+                        onDoubleClicked: if (!root.selecting) root.readForYou(modelData, false)
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: function(point) { forYouMenu.paper = found.modelData; forYouMenu.popup(found, point.position.x, point.position.y) }
+                        }
                         contentItem: RowLayout {
                             spacing: 10
                             Rectangle {
@@ -771,9 +782,17 @@ Rectangle {
                                     spacing: 6
                                     Label { visible: found.adding; text: "Adding…"; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary }
                                     Button {
-                                        objectName: "libraryForYouOpenAdd"
+                                        objectName: "libraryForYouOpenRead"
                                         visible: !found.adding && found.modelData.hasPdf
                                         highlighted: true
+                                        implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                                        text: "Open in Reader"
+                                        onClicked: root.readForYou(found.modelData, false)
+                                    }
+                                    Button {
+                                        objectName: "libraryForYouOpenAdd"
+                                        visible: !found.adding && found.modelData.hasPdf
+                                        flat: true
                                         implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
                                         text: "Add to Library"
                                         onClicked: root.forYou.add([found.modelData.id])
@@ -805,15 +824,24 @@ Rectangle {
                             }
                         }
                         // Add and Dismiss on hover (and while the PDF comes), like Home; the room stays, so nothing moves.
+                        // Open in Reader stays in sight; Preview, Add and Dismiss show on hover.
                         Row {
                             id: forYouActions
+                            readonly property bool hovering: found.hovered || readIcon.hovered || previewIcon.hovered || addIcon.hovered || dismissIcon.hovered || found.adding
                             visible: !root.selecting && !found.open
-                            opacity: found.hovered || previewIcon.hovered || addIcon.hovered || dismissIcon.hovered || found.adding ? 1 : 0
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
                             Label { visible: found.adding; anchors.verticalCenter: parent.verticalCenter; text: "Adding…"; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary }
                             IconButton {
+                                id: readIcon
+                                objectName: "libraryForYouRead-" + found.index
+                                visible: !found.adding && found.modelData.hasPdf
+                                icon.name: "open"; description: "Open in Reader (adds it to the Library)"
+                                onClicked: root.readForYou(found.modelData, false)
+                            }
+                            IconButton {
                                 id: previewIcon
+                                opacity: forYouActions.hovering ? 1 : 0
                                 objectName: "libraryForYouPreview-" + found.index
                                 visible: !found.adding && found.modelData.hasPdf
                                 icon.name: "preview"; description: "Preview the PDF"
@@ -821,6 +849,7 @@ Rectangle {
                             }
                             IconButton {
                                 id: addIcon
+                                opacity: forYouActions.hovering ? 1 : 0
                                 objectName: "libraryForYouAdd-" + found.index
                                 visible: !found.adding
                                 icon.name: found.modelData.hasPdf ? "download" : "external"
@@ -829,6 +858,7 @@ Rectangle {
                             }
                             IconButton {
                                 id: dismissIcon
+                                opacity: forYouActions.hovering ? 1 : 0
                                 objectName: "libraryForYouDismiss-" + found.index
                                 visible: !found.adding
                                 icon.name: "close"; description: "Dismiss"
@@ -1243,9 +1273,17 @@ Rectangle {
                     }
                     Label { visible: previewPane.adding; text: "Adding…"; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary }
                     Button {
-                        objectName: "forYouPreviewAdd"
+                        objectName: "forYouPreviewRead"
                         visible: !previewPane.adding && !!previewPane.paper.id
                         highlighted: true
+                        implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                        text: "Open in Reader"
+                        onClicked: root.readForYou(previewPane.paper, false)
+                    }
+                    Button {
+                        objectName: "forYouPreviewAdd"
+                        visible: !previewPane.adding && !!previewPane.paper.id
+                        flat: true
                         implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
                         text: "Add to Library"
                         onClicked: root.forYou.add([root.forYouPreview])
@@ -1321,5 +1359,18 @@ Rectangle {
                 }
             }
         }
+    }
+    // A For You paper's right-click menu.
+    Menu {
+        id: forYouMenu
+        objectName: "libraryForYouMenu"
+        property var paper: ({})
+        MenuItem { objectName: "forYouMenuRead"; text: forYouMenu.paper.hasPdf ? "Open in Reader" : "Open Its Page"; onTriggered: root.readForYou(forYouMenu.paper, false) }
+        MenuItem { objectName: "forYouMenuNewTab"; visible: !!forYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Open in New Tab"; onTriggered: root.readForYou(forYouMenu.paper, true) }
+        MenuItem { visible: !!forYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Preview"; onTriggered: { root.forYouOpen = forYouMenu.paper.id; root.previewForYou(forYouMenu.paper.id) } }
+        MenuSeparator {}
+        MenuItem { visible: !!forYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Add to Library"; onTriggered: root.forYou.add([forYouMenu.paper.id]) }
+        MenuItem { visible: !!forYouMenu.paper.hasPdf; height: visible ? implicitHeight : 0; text: "Open Page"; onTriggered: root.openForYouPage(forYouMenu.paper) }
+        MenuItem { text: "Dismiss"; onTriggered: root.forYou.dismiss([forYouMenu.paper.id]) }
     }
 }

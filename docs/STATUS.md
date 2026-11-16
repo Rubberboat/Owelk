@@ -44,6 +44,12 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-16): For You에서 바로 읽기
+
+- For You 논문 줄(Home과 Library › For You)에 Open in Reader 버튼이 늘 보이고, 줄을 두 번 클릭해도 같습니다: Add처럼 Library에 넣은 뒤 그 논문이 바로 열립니다. 하나만 추가하면(Add, 미리보기의 Add 포함) 끝나는 대로 열리고, 여러 개를 한꺼번에 추가하면 열지 않습니다. 무료 PDF가 없으면 논문 페이지가 열립니다.
+- 우클릭 메뉴: Open in Reader, Open in New Tab(새 탭에서 열기), Preview, Add to Library, Open Page, Dismiss(Home은 Show in For You 포함).
+- 검증: ForYouTest에 가짜 서버로 "열기→추가 후 새 탭으로 열림, 여럿은 열지 않음" 테스트 추가(7개 통과), 두 화면의 메뉴·함수 로드 확인. Main을 띄우는 tst_library는 이 환경에서 돌지 않아 실제 클릭으로는 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-16): 채팅 탭을 AI 패널로 되돌리기 (이 포크에만)
 
 - 탭으로 꺼낸 AI 채팅을 AI 패널 위로 끌면 "Drop to open the chat here" 표시가 뜨고, 놓으면 패널에서 그 채팅이 열리고 탭은 닫힙니다. 채팅 탭만 받고(논문 탭은 아님), 보이는 AI 패널만 받습니다(채팅 탭 안의 화면은 받지 않음). upstream에는 없는 기능입니다.

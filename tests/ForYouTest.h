@@ -8,4 +8,5 @@ private slots:
     void migrationKeepsExistingPeople();
     void searchCacheKoreanAndRetryRecovery();
     void collectDeduplicateAndFilterBothFollows();
+    void openingAPaperAddsItThenOpensIt();
 };
