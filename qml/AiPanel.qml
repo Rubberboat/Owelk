@@ -21,6 +21,9 @@ Item {
     signal settingsRequested()
     // The conversation in a tab of its own (Main.qml opens it and closes the panel).
     signal openInTabRequested(string threadId)
+    // The dock side the panel is in, and the reader's choice to move it (this fork; "" in a chat tab).
+    property string dockSide: ""
+    signal dockSideChosen(string side)
     function focusQuestion() { question.forceActiveFocus() }
     Connections {
         target: root.c
@@ -277,11 +280,27 @@ Item {
                     font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
                 }
             }
-            Label {
+            // The note as it will read: its Markdown drawn (headings, lists, bold), folded to a few lines until opened
+            // (this fork; upstream shows four lines of plain text).
+            property bool noteOpen: false
+            Item {
+                objectName: "aiNoteBody"
                 Layout.fillWidth: true
-                text: (card.block.body || "").replace(/[#*_`>]/g, "").replace(/\n{2,}/g, "\n").trim()
-                maximumLineCount: 4; elide: Text.ElideRight; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                implicitHeight: cardColumn.noteOpen ? noteBody.implicitHeight : Math.min(noteBody.implicitHeight, Theme.answerSize * 7)
+                clip: true
+                AnswerText {
+                    id: noteBody
+                    width: parent.width
+                    markdown: (card.block.body || "").trim()
+                }
+            }
+            Label {
+                objectName: "aiNoteMore"
+                visible: noteBody.implicitHeight > Theme.answerSize * 7
+                text: cardColumn.noteOpen ? qsTr("Show less") : qsTr("Show all")
+                font.pixelSize: Theme.fontSmall; color: Theme.accent
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: cardColumn.noteOpen = !cardColumn.noteOpen }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -402,7 +421,8 @@ Item {
                     readonly property string status: marksCard.statusOf(index)
                     objectName: "aiMark-" + marksCard.messageIndex + "-" + index
                     Layout.fillWidth: true
-                    spacing: 6
+                    Layout.topMargin: index > 0 ? 6 : 0
+                    spacing: 8
                     CheckBox {
                         objectName: "aiMarkTick-" + markRow.index
                         visible: marksCard.onPaper === 0
@@ -412,21 +432,34 @@ Item {
                         onToggled: marksCard.skipped = checked ? marksCard.skipped.filter(function(i) { return i !== markRow.index }) : marksCard.skipped.concat([markRow.index])
                     }
                     Rectangle { Layout.preferredWidth: 3; Layout.fillHeight: true; radius: 1.5; color: researchStore.aiMarkColor(markRow.modelData.type) }
+                    // Readable in this fork: its kind and page as a tag, the quoted words, then the comment in full.
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 1
+                        spacing: 3
+                        RowLayout {
+                            spacing: 6
+                            Label {
+                                text: ({claim: qsTr("Claim"), term: qsTr("Term"), method: qsTr("Method"), result: qsTr("Result")})[markRow.modelData.type] || qsTr("Mark")
+                                font.pixelSize: Theme.fontCaption; font.weight: Font.DemiBold
+                                color: researchStore.aiMarkColor(markRow.modelData.type)
+                            }
+                            Label { text: qsTr("p. ") + markRow.modelData.page; font.pixelSize: Theme.fontCaption; color: Theme.textTertiary }
+                        }
                         Label {
+                            objectName: "aiMarkQuote-" + markRow.index
                             Layout.fillWidth: true
-                            text: qsTr("p. ") + markRow.modelData.page + "  " + markRow.modelData.quote
-                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                            font.pixelSize: Theme.fontSmall; color: Theme.text
+                            text: "\u201c" + markRow.modelData.quote + "\u201d"
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                            font.pixelSize: Theme.fontSmall; font.italic: true; color: Theme.textSecondary
+                            lineHeight: 1.15
                         }
                         Label {
                             visible: markRow.modelData.body.length > 0
                             Layout.fillWidth: true
                             text: markRow.modelData.body
-                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                            font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap
+                            font.pixelSize: Theme.fontSmall; color: Theme.text
+                            lineHeight: 1.2
                         }
                         Label {
                             visible: markRow.status === "missing" || markRow.status === "overlap"
@@ -560,6 +593,17 @@ Item {
                 text: root.c && root.c.threadId.length ? (root.c.thread.title || qsTr("Chat")) : qsTr("New Chat")
                 elide: Text.ElideRight; textFormat: Text.PlainText
                 font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: Theme.text
+                // Right-click the title: move the AI panel to the other side.
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    enabled: root.dockSide.length > 0
+                    onTapped: function(point) { aiSideMenu.popup(threadTitle, point.position.x, point.position.y) }
+                }
+                Menu {
+                    id: aiSideMenu
+                    objectName: "aiSideMenu"
+                    MenuItem { objectName: "aiMoveSide"; text: root.dockSide === "left" ? qsTr("Move AI Chat to the Right") : qsTr("Move AI Chat to the Left"); onTriggered: root.dockSideChosen(root.dockSide === "left" ? "right" : "left") }
+                }
                 Rectangle {
                     z: -1
                     visible: titleDrag.containsMouse && titleDrag.enabled

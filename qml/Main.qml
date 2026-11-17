@@ -853,6 +853,8 @@ ApplicationWindow {
             Action { objectName: "annotationsAction"; text: "Annotations"; shortcut: window.keys("annotations"); enabled: !window.homeVisible; onTriggered: window.toggleAnnotations() }
             Action { objectName: "aiPanelAction"; text: "AI Chat"; shortcut: window.keys("aiPanel"); onTriggered: window.togglePanel("ai") }
             Action { objectName: "threadsPanelAction"; text: "Threads"; shortcut: window.keys("threadsPanel"); onTriggered: window.togglePanel("threads") }
+            Action { objectName: "aiSideAction"; text: "AI Chat on the Left"; checkable: true; checked: window.aiSide === "left"; onTriggered: { window.movePanel("ai", window.aiSide === "left" ? "right" : "left"); window.scheduleSave() } }
+            Action { objectName: "threadsSideAction"; text: "Threads on the Right"; checkable: true; checked: window.threadsSide === "right"; onTriggered: { window.movePanel("threads", window.threadsSide === "right" ? "left" : "right"); window.scheduleSave() } }
             MenuSeparator {}
             Action { objectName: "splitRightAction"; text: "Duplicate to Right Split"; shortcut: window.keys("splitRight"); enabled: !window.homeVisible && window.canSwitchTabs; onTriggered: documents.duplicateSplit("right") }
             Action { objectName: "splitDownAction"; text: "Duplicate to Bottom Split"; shortcut: window.keys("splitDown"); enabled: !window.homeVisible && window.canSwitchTabs; onTriggered: documents.duplicateSplit("bottom") }
@@ -1191,6 +1193,7 @@ ApplicationWindow {
             onNewNoteRequested: function(source) { if (!window.restoreFailed) { if (source.toString().length) documents.newNoteFor(source); else documents.newNote() } }
             onAiRequested: function(spec) { window.askAi(spec) }
             onAiTabRequested: function(id) { window.openAiInTab(id) }
+            onAiSideRequested: function(side) { Qt.callLater(function() { window.movePanel("ai", side); window.scheduleSave() }) }
             visible: panels.length > 0 && !window.focusedReading
             Layout.preferredWidth: window.dockWidth(window.leftDockWidth); Layout.fillHeight: true
             Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth
@@ -1268,6 +1271,7 @@ ApplicationWindow {
             onNewNoteRequested: function(source) { if (!window.restoreFailed) { if (source.toString().length) documents.newNoteFor(source); else documents.newNote() } }
             onAiRequested: function(spec) { window.askAi(spec) }
             onAiTabRequested: function(id) { window.openAiInTab(id) }
+            onAiSideRequested: function(side) { Qt.callLater(function() { window.movePanel("ai", side); window.scheduleSave() }) }
             visible: panels.length > 0 && !window.focusedReading
             Layout.preferredWidth: window.dockWidth(window.rightDockWidth); Layout.fillHeight: true
             Layout.minimumWidth: Layout.preferredWidth; Layout.maximumWidth: Layout.preferredWidth
@@ -1300,6 +1304,8 @@ ApplicationWindow {
         ThreadsPanel {
             controller: aiController
             workspace: documents
+            side: window.threadsSide
+            onSideChosen: function(side) { Qt.callLater(function() { window.movePanel("threads", side); window.scheduleSave() }) }
             onChatChosen: function(id) { window.openAiThread(id) }
             onChatInTabRequested: function(id) { if (!window.restoreFailed && documents.openAiThread(id, true)) window.homeVisible = false }
             onNewChatRequested: function(spec) { window.newAiChat(spec) }

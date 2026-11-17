@@ -21,6 +21,7 @@ Rectangle {
     signal aiRequested(var spec)
     signal settingsRequested()
     signal aiTabRequested(string threadId)
+    signal aiSideRequested(string side)
     // The Threads panel (outside the docks) is open; the AI panel's button opens and closes it.
     property bool threadsOpen: false
     signal threadsToggled()
@@ -60,6 +61,8 @@ Rectangle {
             onLinkActivated: function(link) { root.linkActivated(link) }
             onSettingsRequested: root.settingsRequested()
             onOpenInTabRequested: function(threadId) { root.aiTabRequested(threadId) }
+            dockSide: root.side
+            onDockSideChosen: function(side) { root.aiSideRequested(side) }
         }
     }
     Component {

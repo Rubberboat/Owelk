@@ -366,7 +366,8 @@ int ResearchStore::eraseAnnotations(const QStringList &ids, const QString &label
     const int erased = int(step.more.size()) + 1;
     step.label = label;
     pushHistory(document, step);
-    emit highlightsChanged();
+    // The reader showing this paper draws them again (this fork's readers listen per paper).
+    notifyHighlightsChanged(document);
     emit homeChanged();
     return erased;
 }
@@ -594,7 +595,8 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
         if (added) {
             step.label = "AI Marks";
             pushHistory(document, step);
-            emit highlightsChanged();
+            // The reader showing this paper draws them (this fork's readers listen per paper).
+            notifyHighlightsChanged(document);
             emit homeChanged();
         }
         emit aiMarksAdded(origin, results, QString());

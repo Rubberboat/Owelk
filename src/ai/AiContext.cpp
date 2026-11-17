@@ -195,10 +195,14 @@ AiPrompt buildAiPrompt(
                    .arg(target.isEmpty() ? QStringLiteral("the paper's language") : target);
     else if (action == "guide")
         task = QStringLiteral(
-            "Make a reading guide for this paper, for a reader about to read it. In a few short paragraphs: what the "
-            "paper is about and why it matters, the background it assumes, and the order to read it in (which "
-            "sections to read closely and which to skim). Then mark its key passages in a <marks> block and put the "
-            "big picture in one short <note_new> block, as described above.");
+            "Make a reading guide for this paper, for a reader about to read it. Write it as tidy Markdown, easy to "
+            "scan: a level-3 heading for each part, short bullet points under it (one idea each, at most about two "
+            "lines), key terms in bold, and a blank line between parts. The parts, in this order: ### What it is about "
+            "(the problem and why it matters, two or three bullets); ### What to know first (the background it "
+            "assumes); ### How to read it (a numbered list of sections in the order to read them, each marked read "
+            "closely or skim, with a few words on why). No long paragraphs. Then mark its key passages in a <marks> "
+            "block and put the big picture in one short <note_new> block (Markdown with short bullets), as described "
+            "above.");
     else if (action == "notation")
         task = QStringLiteral(
             "List the mathematical symbols and notation this paper uses, as JSON only, with no other text:\n"

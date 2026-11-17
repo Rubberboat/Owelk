@@ -44,6 +44,13 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-17): Reading Guide 표시가 논문에 붙도록, 읽기 좋게, 패널 좌우 이동
+
+- 고침: Reading Guide의 표시 카드에서 Add to Paper를 눌러도 PDF에 안 보이던 문제. 표시는 저장됐지만 upstream 코드가 "형광펜 바뀜" 신호만 보내고, 이 포크의 리더는 논문별 신호(readerHighlightsChanged)를 받아야 다시 그리기 때문이었습니다. AI 표시 추가·한꺼번에 지우기가 이제 그 논문의 리더에 바로 그려집니다.
+- 읽기 좋게: 가이드를 "무엇에 관한 논문인지 / 먼저 알아둘 것 / 읽는 순서(꼼꼼히·훑기)" 제목과 짧은 글머리표, 굵은 핵심어로 쓰도록 요청을 바꿨습니다(upstream은 짧은 문단 몇 개). 노트 제안 카드는 마크다운을 지운 회색 4줄 대신 노트 모양 그대로(제목·목록·굵게) 보여 주고 Show all로 펼칩니다. 표시 카드는 종류·쪽을 색 글씨로, 인용은 따옴표 속 기울임으로, 설명은 잘리지 않게 보여 줍니다.
+- 패널 좌우: AI 채팅 패널과 Threads 패널을 제목 우클릭(Move … to the Left/Right)이나 View 메뉴(AI Chat on the Left, Threads on the Right)로 반대쪽에 둘 수 있습니다. 세션에 저장됩니다.
+- 검증: AnnotationTest AI 표시 2개(리더 다시 그리기 신호 포함), AiTest 28, tst_aitab 10(표시 카드 글, 노트 카드 마크다운, 패널 이동 메뉴), tst_threads 5, PDF 리더 57. 실제 화면과 실제 AI 답은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-17): upstream 11월 13~16일 업데이트 (Reading Guide 외)
 
 - 링크 주소 표시(6e9c710, bfd14b4, 2d606ee): 링크(AI 답·노트·웹 페이지) 위에 마우스를 올리면 그 주소가 상태 표시줄에 보입니다(Owelk 안의 링크는 "Paper · 제목 · p. 3"처럼). 상태 표시줄이 없는 집중 모드에서는 왼쪽 아래에 뜹니다.

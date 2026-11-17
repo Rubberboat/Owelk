@@ -160,6 +160,29 @@ Item {
             verify(parts.text.indexOf("<marks>") < 0)
             let card = null
             tryVerify(function() { card = visualChild(panel, "aiMarksCard-1"); return !!card && card.visible })
+            // Readable: the quoted words in quotation marks, the comment in full.
+            const quote = visualChild(card, "aiMarkQuote-0")
+            verify(quote.text.indexOf("\u201cResearch finding 1.5") === 0)
+            // The AI panel moves to the other dock from its title's right-click menu (this fork).
+            panel.dockSide = "right"
+            const spy = createTemporaryObject(spyComponent, null, {target: panel, signalName: "dockSideChosen"})
+            findChild(panel, "aiMoveSide").triggered()
+            compare(spy.signalArguments[0][0], "left")
+        }
+        // A note an answer proposes reads as the note will: its Markdown drawn, not stripped to plain lines.
+        function test_aProposedNoteShowsItsMarkdown() {
+            const id = researchStore.createAiThread({title: "Note", provider: "claude", model: "m"})
+            made.push(id)
+            researchStore.appendAiMessage(id, {role: "user", content: "Write a note", display: "Write a note"})
+            researchStore.appendAiMessage(id, {role: "assistant", content: "Here.\n<note_new title=\"Big picture\">\n## Idea\n- **Occlusion** links observation\n</note_new>"})
+            const controller = createTemporaryObject(controllerComponent, null)
+            const panel = createTemporaryObject(panelComponent, scene, {controller: controller})
+            verify(controller.openThread(id))
+            let body = null
+            tryVerify(function() { body = visualChild(panel, "aiNoteBody"); return !!body && body.visible })
+            const text = body.children[0]
+            verify(text.text.indexOf("<b>") >= 0 || text.text.indexOf("font-weight") >= 0, "bold drawn")
+            verify(text.text.indexOf("**") < 0)
         }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")

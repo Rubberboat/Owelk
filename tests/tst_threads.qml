@@ -68,6 +68,18 @@ Item {
             folders = []
             compare(researchStore.aiThread(id).title, "Radar drift")
         }
+        // This fork: the Threads panel moves to the other side from its title's right-click menu.
+        function test_thePanelMovesToTheOtherSide() {
+            const spy = createTemporaryObject(spyComponent, null, {target: threads, signalName: "sideChosen"})
+            threads.side = "left"
+            const item = findChild(threads, "threadsMoveSide")
+            compare(item.text, "Move to the Right")
+            item.triggered()
+            compare(spy.count, 1); compare(spy.signalArguments[0][0], "right")
+            threads.side = "right"
+            compare(item.text, "Move to the Left")
+            threads.side = "left"
+        }
         function test_theManualOrderIsKept() {
             const a = chat("First"), b = chat("Second")
             threads.setSort("manual")

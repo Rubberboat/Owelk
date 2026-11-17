@@ -187,6 +187,9 @@ private slots:
         QVERIFY(prompt.system.contains("for a reading guide: one short new note"));
         prompt = buildAiPrompt("guide", "ko", {}, materials);
         QVERIFY(prompt.text.contains("Make a reading guide for this paper"));
+        // Asked as tidy Markdown in parts, not long paragraphs (this fork).
+        QVERIFY(prompt.text.contains("### How to read it"));
+        QVERIFY(prompt.text.contains("No long paragraphs"));
         QVERIFY(prompt.system.contains("Answer in Korean"));
         QVERIFY(!buildAiPrompt("translate", "ko", {}, materials).system.contains("<marks>"));
     }

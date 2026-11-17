@@ -20,6 +20,9 @@ Rectangle {
     // {folder}: a new chat in that Thread ("" or none: as a chat from the AI panel would start).
     signal newChatRequested(var spec)
     signal trashRequested()
+    // Which side of the window it stands on, and the reader's choice to move it (this fork).
+    property string side: "left"
+    signal sideChosen(string side)
     color: Theme.sidebar
 
     // Latest first, or Manual: in the order the chats and Threads were dragged to. Each keeps its place in the
@@ -241,10 +244,21 @@ Rectangle {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             spacing: 2
             Label {
+                id: threadsTitle
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: qsTr("Threads")
                 elide: Text.ElideRight
                 font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: Theme.text
+                // Right-click the title: move the panel to the other side.
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: function(point) { sideMenu.popup(threadsTitle, point.position.x, point.position.y) }
+                }
+                Menu {
+                    id: sideMenu
+                    objectName: "threadsSideMenu"
+                    MenuItem { objectName: "threadsMoveSide"; text: root.side === "left" ? qsTr("Move to the Right") : qsTr("Move to the Left"); onTriggered: root.sideChosen(root.side === "left" ? "right" : "left") }
+                }
             }
             IconButton {
                 id: sortButton
@@ -256,6 +270,8 @@ Rectangle {
                     objectName: "threadsSortMenu"
                     MenuItem { objectName: "threadsSortRecent"; text: qsTr("Recent First"); checkable: true; checked: !root.manual; onTriggered: root.setSort("recent") }
                     MenuItem { objectName: "threadsSortManual"; text: qsTr("Manual"); checkable: true; checked: root.manual; onTriggered: root.setSort("manual") }
+                    MenuSeparator {}
+                    MenuItem { objectName: "threadsSortMoveSide"; text: root.side === "left" ? qsTr("Move Panel to the Right") : qsTr("Move Panel to the Left"); onTriggered: root.sideChosen(root.side === "left" ? "right" : "left") }
                 }
             }
             IconButton { objectName: "threadsTrash"; icon.name: "trash"; description: qsTr("Trash (in the Library)"); onClicked: root.trashRequested() }

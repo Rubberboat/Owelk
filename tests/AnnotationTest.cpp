@@ -216,6 +216,8 @@ private slots:
         };
         const QString origin = "thread-1/message-1";
         QSignalSpy added(&store, &ResearchStore::aiMarksAdded);
+        // The reader showing this paper is told to draw them (this fork's readers listen per paper).
+        QSignalSpy redraw(&store, &ResearchStore::readerHighlightsChanged);
         store.addAiMarks(source, origin,
             {// Spacing, case and punctuation as a model may write them.
                 mark(0, "RESEARCH  finding 1.5 occlusion links observation, to context"),
@@ -228,6 +230,8 @@ private slots:
                 mark(0, "Research finding 1.2: occlusion links observation to context."),
                 mark(0, "This PDF is synthetic test material, not a scientific publication.", QString())});
         QTRY_COMPARE_WITH_TIMEOUT(added.size(), 1, 10000);
+        QVERIFY(std::any_of(redraw.cbegin(), redraw.cend(),
+            [&](const QList<QVariant> &args) { return args[0].toString() == store.documentLinkId(source); }));
         QCOMPARE(added[0][0].toString(), origin);
         QVERIFY2(added[0][2].toString().isEmpty(), qPrintable(added[0][2].toString()));
         const auto results = added[0][1].toList();
