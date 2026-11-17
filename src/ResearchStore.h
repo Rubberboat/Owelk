@@ -110,6 +110,14 @@ public:
     Q_INVOKABLE bool keptByOwelk(const QUrl &source) const;
     // The URL to open for a PDF: the Library's own copy (made now if needed) while PDFs are kept.
     Q_INVOKABLE QUrl adoptPdf(const QUrl &source);
+    // A PDF attached to an AI chat from elsewhere (not a Library paper): the same PDF's Library paper when sameBytes
+    // and there is one, else the file itself, recorded as a chat attachment that stays out of the Library.
+    Q_INVOKABLE QUrl chatAttachment(const QUrl &file, bool sameBytes = true);
+    // Whether a PDF is such an attachment (opened, it shows Add to Library; addDocuments makes it a paper).
+    Q_INVOKABLE bool chatOnly(const QUrl &source) const;
+    // Opened by the reader (a file, a drop, Finder): a chat attachment becomes a Library paper. Links from a chat open
+    // it as it is. Whether it was one.
+    Q_INVOKABLE bool keepInLibrary(const QUrl &source);
     // Library papers whose file is still outside papers/, and copying them in (one by one, each
     // only after its copy matched byte for byte, like Locate Original PDF).
     Q_INVOKABLE int outsidePdfCount() const;
@@ -288,6 +296,10 @@ public:
     Q_INVOKABLE QString exportPaperMarkdown(const QUrl &source, const QString &folder);
     Q_INVOKABLE int exportNotesMarkdown(const QString &folder);
     Q_INVOKABLE QString bibtex(const QVariantList &sources) const;
+    // Copies these papers as a reference list in "ieee" or "apa" style. Journal or conference details come from
+    // doi.org (only the DOI, or arXiv's DOI, is sent) and are kept in <data>/csl; offline or without a DOI, from
+    // the Library's own details. Answered by citationsCopied and a message.
+    Q_INVOKABLE void copyCitations(const QVariantList &sources, const QString &style);
     Q_INVOKABLE bool exportBibTeX(const QVariantList &sources, const QString &file);
     Q_INVOKABLE bool scheduleRestore(const QString &folder);
     bool backingUp() const { return m_backingUp; }
@@ -456,6 +468,8 @@ signals:
     void collectionsSuggested(int request, const QUrl &source, const QVariantList &suggestions);
     void pdfsInspected(int request, const QVariantList &items);
     void citationsLoaded(int request, const QUrl &source, const QVariantMap &result);
+    // incomplete: papers copied without their journal or conference (no DOI, or doi.org not reached).
+    void citationsCopied(const QString &text, int incomplete);
     void ocrChanged();
     void backingUpChanged();
     void backupFinished(bool ok, const QString &path, const QString &message);
@@ -595,7 +609,7 @@ private:
     PaperIndex *m_index;
     ReferenceFinder *m_references;
     QNetworkAccessManager *m_citationNetwork = nullptr;
-    int m_citationRequest = 0;
+    int m_citationRequest = 0, m_copyCitationRequest = 0;
     QVariantMap withLibraryMatches(QVariantMap result) const;
     QObject *m_lookup;
     SearchText *m_searchText = nullptr;

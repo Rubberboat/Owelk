@@ -260,17 +260,27 @@ Item {
             findChild(p, "aiAttachLibrary").triggered()
             compare(ai.spec.scope, "library"); compare(ai.spec.collection, "")
             ai.detach("library")
-            // More than three papers are searched; a reopened chat goes on asking what it searched.
+            // Any number of papers go whole while they fit what the model reads at once (no search chip); a chat whose
+            // papers were too long goes on searching them, and a reopened chat goes on asking what it searched.
             ai.attachPapers([outlineSource, longSource, linkSource])
-            verify(!ai.attachments.some(function(a) { return a.kind === "passages" })) // Three, after the chat's own.
+            verify(!ai.attachments.some(function(a) { return a.kind === "passages" }))
             ai.newThread()
             ai.attachPapers([outlineSource, longSource, linkSource, fixtureSource])
             compare(ai.spec.papers.length, 3)
-            verify(ai.attachments.some(function(a) { return a.kind === "passages" }))
+            verify(!ai.attachments.some(function(a) { return a.kind === "passages" }))
+            // They can be read each in full instead, for the next question (it is off again after it).
+            const readEach = findChild(p, "aiReadEach")
+            compare(ai.readEachCount, 4)
+            verify(readEach.visible && readEach.enabled && !readEach.checked)
+            readEach.clicked()
+            verify(ai.spec.readEach && ai.readsEach && readEach.checked)
+            readEach.clicked()
+            verify(!ai.readsEach && !readEach.checked)
             const filed = ai.continuing({source: fixtureSource, messages: [{role: "user", context: {attachments: ["library"], collection: collection, collectionName: name, searchUrls: [longSource.toString()]}}]})
             compare(filed.scope, "library"); compare(filed.collection, collection); compare(filed.papers, [longSource.toString()])
             const several = ai.continuing({source: fixtureSource, messages: [{role: "user", context: {attachments: ["library"], searchUrls: [longSource.toString(), fixtureSource.toString()]}}]})
             compare(several.scope, "none"); verify(several.searchPapers); compare(several.papers, [longSource.toString()])
+            verify(ai.searchesPapers(several))
             compare(ai.continuing({source: fixtureSource, messages: []}).scope, "none")
             researchStore.deleteCollection(collection)
             ai.openThread(original) // The next tests go on with the first conversation.
@@ -427,6 +437,131 @@ Item {
             findChild(workspace, "settingsDialog").close()
             verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key"))
             workspace.rightDockWidth = 224
+        }
+        // A link in an answer under the pointer: where it goes, at the bottom of the window.
+        function test_6aa_aLinkInAnAnswerShowsWhereItGoes() {
+            const ai = findChild(workspace, "aiController")
+            ai.thread = {id: ai.threadId, title: "Links", messages: [{role: "user", display: "Where?", content: "q"},
+                {role: "assistant", content: "See [the paper](https://arxiv.org/abs/1706.03762) for more."}]}
+            const p = panel()
+            let answer = null
+            tryVerify(function() { answer = findChild(p, "aiMessage-1"); return !!answer && answer.visible && answer.width > 0 })
+            waitForPolish(p)
+            const at = answer.getText(0, answer.length).indexOf("the paper")
+            verify(at >= 0)
+            const r = answer.positionToRectangle(at + 2)
+            mouseMove(answer, r.x + 2, r.y + r.height / 2)
+            tryCompare(answer, "hoveredLink", "https://arxiv.org/abs/1706.03762")
+            const bar = findChild(workspace, "statusText")
+            tryCompare(bar, "text", "https://arxiv.org/abs/1706.03762")
+            mouseMove(answer, answer.width - 2, answer.height - 2)
+            tryVerify(function() { return bar.text !== "https://arxiv.org/abs/1706.03762" })
+        }
+        function test_6a_theScrollBarMovesTheChatEvenly() {
+            const ai = findChild(workspace, "aiController")
+            // Short questions between long answers: a view that guessed the height of turns it had not made
+            // jumped back and forth while its scroll bar was dragged.
+            const messages = []
+            for (let i = 0; i < 6; ++i) {
+                messages.push({role: "user", display: "Question " + i, content: "q"})
+                messages.push({role: "assistant", content: ("Paragraph " + i + " " + "word ".repeat(60) + "\n\n").repeat(4 + (i % 3) * 4)})
+            }
+            const p = panel()
+            const conversation = findChild(p, "aiConversation")
+            // It opens with its last screen; the turns above it are laid out after that.
+            ai.thread = {id: ai.threadId, title: "Long", messages: messages}
+            compare(conversation.count, messages.length)
+            verify(!conversation.laidOut)
+            verify(conversation.itemAtIndex(0) === null)
+            verify(conversation.itemAtIndex(messages.length - 1) !== null)
+            tryCompare(conversation, "laidOut", true)
+            verify(conversation.itemAtIndex(0) !== null)
+            // A new turn leaves the others as they are.
+            const first = conversation.itemAtIndex(0), firstAnswer = findChild(conversation, "aiMessage-1")
+            const more = messages.concat([{role: "user", display: "One more", content: "q"}, {role: "assistant", content: "Short."}])
+            ai.thread = {id: ai.threadId, title: "Long", messages: more}
+            compare(conversation.count, more.length)
+            verify(conversation.laidOut)
+            verify(conversation.itemAtIndex(0) === first)
+            verify(findChild(conversation, "aiMessage-1") === firstAnswer)
+            waitForPolish(conversation)
+            conversation.positionViewAtBeginning()
+            const bar = findChild(conversation, "aiConversationScrollBar")
+            const height = conversation.contentHeight
+            verify(height > conversation.height * 5)
+            const from = bar.position * bar.height + 4
+            mousePress(bar, bar.width / 2, from)
+            let last = conversation.contentY - conversation.originY
+            for (let y = from + 6; y < bar.height; y += 6) {
+                mouseMove(bar, bar.width / 2, y)
+                const now = conversation.contentY - conversation.originY
+                compare(conversation.contentHeight, height)
+                verify(now >= last, "never back: " + now + " after " + last)
+                verify(now - last <= 2 * 6 / bar.height * height, "an even step: " + (now - last))
+                last = now
+            }
+            mouseRelease(bar, bar.width / 2, bar.height - 2)
+            verify(conversation.atYEnd)
+            // A wider chat wraps the turns on screen as it changes, and the others once it has stopped.
+            workspace.rightDockWidth = 300
+            tryCompare(conversation, "laidOut", false)
+            tryCompare(conversation, "laidOut", true)
+            tryVerify(function() { const answer = findChild(conversation, "aiMessage-1"); return !!answer && Math.abs(answer.width - conversation.column) < 1 })
+            fuzzyCompare(conversation.turnWidth, conversation.width, 1)
+            workspace.rightDockWidth = 224
+            tryCompare(conversation, "laidOut", true)
+        }
+        function test_6b_aDragOverATableDrawsItsLettersOnce() {
+            const ai = findChild(workspace, "aiController")
+            // Qt drew the cells of a table again over themselves when a moving selection redrew part of the answer,
+            // so their letters thickened while a drag went on, with sharp text or without. A drag redraws the selection
+            // on every move of the pointer, also when the selection stays the same.
+            const content = "Before the tables, words to select.\n\n| Name | Value |\n| --- | --- |\n| alpha | first cell |\n"
+                + "| beta | second cell |\n\nBetween the tables, more words.\n\n| Step | What to do |\n| --- | --- |\n"
+                + "| one | read the figures |\n| two | read the method |\n\nAfter the tables, more words to select."
+            ai.thread = {id: ai.threadId, title: "Table", messages: [{role: "user", display: "Q", content: "q"}, {role: "assistant", content: content}]}
+            const conversation = findChild(panel(), "aiConversation")
+            let answer = null
+            tryVerify(function() { answer = findChild(conversation, "aiMessage-1"); return !!answer && answer.visible && answer.length > 100 })
+            waitForPolish(conversation)
+            // grabImage cuts an item's rectangle in its parent out of the window: an empty item over the answer, in the
+            // window's top item, gives the answer's own pixels.
+            const place = answer.mapToItem(null, 0, 0, answer.width, answer.height)
+            verify(place.y + place.height <= workspace.height && place.height > 40)
+            let top = answer
+            while (top.parent) top = top.parent
+            const frame = Qt.createQmlObject("import QtQuick; Item {}", top)
+            frame.x = place.x; frame.y = place.y; frame.width = place.width; frame.height = place.height
+            const color = String(answer.selectedTextColor) // A copy: the property itself follows a change.
+            const first = answer.positionToRectangle(3), last = answer.positionToRectangle(answer.length - 4)
+            const ends = [Qt.point(first.x, first.y + first.height / 2), Qt.point(last.x, last.y + last.height / 2)]
+            for (const native of [true, false]) {
+                Theme.answerNative = native
+                waitForRendering(answer)
+                const clean = grabImage(frame)
+                // Down from the first words and up from the last, a few pixels a move; each move is drawn.
+                for (const down of [true, false]) {
+                    const from = ends[down ? 0 : 1], to = ends[down ? 1 : 0], moves = Math.ceil(Math.abs(to.y - from.y) / 4)
+                    let thick = 0
+                    mousePress(answer, from.x, from.y)
+                    for (let i = 1; i <= moves; ++i) {
+                        mouseMove(answer, from.x + (to.x - from.x) * i / moves, from.y + (to.y - from.y) * i / moves, -1, Qt.LeftButton)
+                        const moved = grabImage(frame)
+                        // A change of color draws the whole answer again.
+                        answer.selectedTextColor = "red"
+                        answer.selectedTextColor = color
+                        if (!grabImage(frame).equals(moved)) ++thick
+                    }
+                    mouseRelease(answer, to.x, to.y)
+                    verify(answer.selectedText.length > 100)
+                    compare(thick, 0, (native ? "sharp" : "Qt") + " text, " + (down ? "down" : "up") + ": moves drawn unlike the whole answer")
+                    // Let go, the answer is as before the drag.
+                    answer.deselect()
+                    verify(grabImage(frame).equals(clean), (native ? "sharp" : "Qt") + " text, " + (down ? "down" : "up") + ": after the drag")
+                }
+            }
+            frame.destroy()
+            Theme.answerNative = true
         }
         function test_8_imagesAttachToTheNextQuestion() {
             const ai = findChild(workspace, "aiController")

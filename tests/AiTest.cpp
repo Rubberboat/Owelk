@@ -1,4 +1,8 @@
 #include "AiContext.h"
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include "FileFingerprint.h"
+#include "LibrarySync.h"
 #include "AiProviders.h"
 #include "AiService.h"
 #include "PaperIndex.h"
@@ -50,6 +54,12 @@ public:
     QList<QByteArray> chunks;
     // Send the chunks and leave the stream open (an answer still coming).
     bool keepOpen = false;
+    // One-off replies for the next requests ({status, content type, body}), before the usual ones.
+    struct Reply {
+        int status;
+        QByteArray type, body;
+    };
+    QList<Reply> replies;
     explicit MockServer(QObject *parent = nullptr) : QObject(parent)
     {
         server.listen(QHostAddress::LocalHost);
@@ -76,6 +86,14 @@ public:
                 seen.append(request);
                 QByteArray body;
                 for (const auto &chunk : chunks) body += chunk;
+                if (!replies.isEmpty()) {
+                    const auto reply = replies.takeFirst();
+                    socket->write("HTTP/1.1 " + QByteArray::number(reply.status) + " X\r\nContent-Type: " + reply.type
+                        + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(reply.body.size())
+                        + "\r\n\r\n" + reply.body);
+                    socket->disconnectFromHost();
+                    return;
+                }
                 if (keepOpen) {
                     socket->write("HTTP/1.1 200 X\r\nContent-Type: " + contentType + "\r\n\r\n" + body);
                     return;
@@ -930,13 +948,31 @@ private slots:
             links.cbegin(), links.cend(), [&](const QVariant &b) { return b.toMap()["id"].toString() == thread; }));
         const auto asked = store.aiThread(thread)["messages"].toList()[0].toMap()["context"].toMap();
         QCOMPARE(asked["papers"].toStringList(), QStringList{"Beta Paper"});
-        // Five papers: too many to read; the passages come from those five only.
+        // Five papers: each goes whole, every page, while they fit what the model reads at once.
         answer("occlusion, context [1]");
         QVariantList five;
         for (int i = 1; i < 5; ++i) five << papers[i].toString();
         ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
         QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 2, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto whole = lastText();
+        for (const auto *marker : {"=== P1: Alpha Paper ===", "=== P3: Gamma Paper ===", "=== P5: Epsilon Paper ==="})
+            QVERIFY2(whole.contains(marker), marker);
+        QCOMPARE(whole.count("[Page 2]"), 5);
+        QVERIFY(!whole.contains("<library_passages>"));
+        QVERIFY(!finished.last()[2].toMap()["searched"].toBool());
+        // Too long for one request (a small room here): the passages come from those five only, as chat apps search
+        // many files, and the question says so.
+        store.setSetting("ai.paperRoom", "3000");
+        answer("occlusion, context [1]");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(finished.last()[2].toMap()["searched"].toBool());
+        const auto searchedThread = finished.last()[2].toMap()["threadId"].toString();
+        const auto searchedAsk = store.aiThread(searchedThread)["messages"].toList().first().toMap()["context"].toMap();
+        QVERIFY(searchedAsk["tooLong"].toBool());
+        QVERIFY(searchedAsk["attachments"].toStringList().contains("library"));
         const auto sent = lastText()
             + server.seen.last()
                   .body["messages"]
@@ -961,7 +997,7 @@ private slots:
         answer("zzqx, wqzz");
         ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five},
             {"question", "여기있는 논문들 전부 간단하게 요약해줘"}});
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 4, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
         const auto summarized = server.seen.last()
                                     .body["messages"]
@@ -977,6 +1013,223 @@ private slots:
         for (const auto *name : {"Alpha", "Beta", "Gamma", "Delta", "Epsilon"})
             QVERIFY2(summarized.contains(QStringLiteral("%1 Paper").arg(name)), name);
         QVERIFY(summarized.contains("covers every paper in the overviews"));
+        // A collection's papers go whole too, as one chip; the next question has them in the conversation.
+        store.setSetting("ai.paperRoom", "");
+        const auto collection = store.createCollection("Reading group");
+        QVERIFY(store.setDocumentsCollection({papers[1], papers[2]}, collection, true));
+        answer("Both agree.");
+        ai->ask({{"scope", "library"}, {"collection", collection}, {"collectionName", "Reading group"},
+            {"question", "Compare them"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 5, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto grouped = lastText();
+        // Numbered in the collection's order, whichever that is.
+        QVERIFY2(grouped.contains("=== P1: ") && grouped.contains("=== P2: ") && grouped.contains("Beta Paper ===")
+                && grouped.contains("Gamma Paper ==="),
+            qPrintable(grouped.left(300)));
+        QVERIFY(!grouped.contains("<library_passages>"));
+        QVERIFY(!finished.last()[2].toMap()["searched"].toBool());
+        const auto groupAsk = store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                                  .toList()
+                                  .first()
+                                  .toMap()["context"]
+                                  .toMap();
+        QVERIFY(groupAsk["attachments"].toStringList().contains("collection"));
+        QCOMPARE(groupAsk["paperCount"].toInt(), 2);
+        // One paper longer than the model reads at once keeps its leading pages, marked as cut.
+        store.setSetting("ai.paperRoom", "600");
+        answer("It is long.");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"question", "What is it about?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 6, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(lastText().contains("[Page 1]"));
+        QVERIFY(!lastText().contains("[Page 2]"));
+        QVERIFY(lastText().contains("[…truncated]"));
+        // The AI counts the text differently and refuses it as too long: asked again once, searched instead.
+        store.setSetting("ai.paperRoom", "");
+        server.replies = {{400, "application/json",
+            R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1200000 tokens > 1000000 maximum"}})"}};
+        answer("occlusion, context [1]");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 7, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(finished.last()[2].toMap()["searched"].toBool());
+        QVERIFY(store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                .toList()
+                .first()
+                .toMap()["context"]
+                .toMap()["tooLong"]
+                .toBool());
+        // A paper among several that cannot be opened is named and skipped; the others still go.
+        const auto gone = directory.filePath("Gone.pdf");
+        writeFixture(gone, "Gone Paper", 1);
+        QVERIFY(store.rememberDocument(QUrl::fromLocalFile(gone)));
+        QVERIFY(QFile::remove(gone));
+        answer("Only Beta.");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"},
+            {"papers", QVariantList{papers[1].toString(), QUrl::fromLocalFile(gone).toString()}},
+            {"question", "Compare"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 8, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(lastText().contains("=== P2: Beta Paper ==="));
+        QVERIFY(lastText().contains("(This PDF could not be opened.)"));
+        const auto skipped = store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                                 .toList()
+                                 .first()
+                                 .toMap()["context"]
+                                 .toMap();
+        QCOMPARE(skipped["unread"].toStringList().size(), 1);
+        QCOMPARE(skipped["paperUrls"].toList().size(), 2);
+        // Too long and no question typed (a one-click action): the overview of each paper answers, no search terms.
+        store.setSetting("ai.paperRoom", "3000");
+        answer("Summaries.");
+        const auto before = server.seen.size();
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"action", "summary"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 9, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QCOMPARE(server.seen.size(), before + 1);
+        QVERIFY(server.seen.last()
+                .body["messages"]
+                .toArray()
+                .last()
+                .toObject()["content"]
+                .toArray()
+                .last()
+                .toObject()["text"]
+                .toString()
+                .contains("<paper_overviews>"));
+        store.setSetting("ai.paperRoom", "");
+        QVERIFY(ai->clearApiKey("claude"));
+    }
+    void outsidePdfsStayChatAttachments()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto paper = QUrl::fromLocalFile(directory.filePath("Alpha.pdf"));
+        writeFixture(paper.toLocalFile(), "Alpha Paper", 2);
+        QVERIFY(store.addDocuments({paper}) == 1);
+        const auto slides = QUrl::fromLocalFile(directory.filePath("Slides.pdf"));
+        writeFixture(slides.toLocalFile(), "Lecture Slides", 1);
+        // A copy of a Library paper elsewhere on the disk.
+        const auto copy = QUrl::fromLocalFile(directory.filePath("Alpha copy.pdf"));
+        QVERIFY(QFile::copy(paper.toLocalFile(), copy.toLocalFile()));
+        // The Library's paper (Owelk keeps its own copy of the PDF).
+        const auto library = store.libraryDocuments({}).first().toMap()["url"].toUrl();
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Both [P2 p. 1]."}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->setProvider("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-outside"));
+        ai->giveConsent("claude");
+        QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
+        const auto inLibrary = [&](const QUrl &url) {
+            const auto list = store.libraryDocuments({});
+            return std::any_of(list.cbegin(), list.cend(), [&](const QVariant &d) {
+                return store.sameSource(d.toMap()["url"].toUrl(), store.resolvedSource(url));
+            });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(store.documentsRevision() > 0, 5000);
+        // Its fingerprint is known once its details are read (a copy is recognized by it).
+        QTRY_VERIFY_WITH_TIMEOUT(!FileFingerprint::knownSha256(library.toLocalFile()).isEmpty(), 5000);
+        const int papers = int(store.libraryDocuments({}).size());
+        ai->ask({{"source", library}, {"scope", "paper"}, {"papers", QVariantList{slides.toString(), copy.toString()}},
+            {"question", "Compare"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        // The slides are the chat's attachment: read and cited, not a Library paper; the copy is the paper itself.
+        QVERIFY(store.chatOnly(slides));
+        QVERIFY(!store.chatOnly(copy));
+        const auto sent = server.seen.last()
+                              .body["messages"]
+                              .toArray()
+                              .last()
+                              .toObject()["content"]
+                              .toArray()[0]
+                              .toObject()["text"]
+                              .toString();
+        QVERIFY(sent.contains("=== P2: ") && sent.contains("Lecture Slides"));
+        QVERIFY2(!sent.contains("=== P3: "), "the copy is the chat's own paper, sent once");
+        QTest::qWait(100);
+        QCOMPARE(int(store.libraryDocuments({}).size()), papers);
+        QVERIFY(!inLibrary(slides));
+        // Opened (from the answer's citation), it shows as it is: not into the Library or Recent.
+        QVERIFY(store.rememberDocument(slides));
+        QVERIFY(store.chatOnly(slides));
+        QVERIFY(!inLibrary(slides));
+        const auto recent = store.recentDocuments();
+        QVERIFY(std::none_of(recent.cbegin(), recent.cend(),
+            [&](const QVariant &d) { return store.sameSource(d.toMap()["url"].toUrl(), slides); }));
+        // Not searched (this fork keeps no reading time).
+        QVERIFY(store.excludedFromIndex(slides));
+        // Dropped on a chat without a paper, a PDF becomes its paper: an attachment too, and the chat is filed with it.
+        const auto notes = QUrl::fromLocalFile(directory.filePath("Notes.pdf"));
+        writeFixture(notes.toLocalFile(), "Course Notes", 1);
+        ai->ask({{"source", notes}, {"scope", "paper"}, {"question", "What is this?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 2, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(store.chatOnly(notes));
+        QVERIFY(!inLibrary(notes));
+        QVERIFY(store.sameSource(
+            store.aiThread(finished.last()[2].toMap()["threadId"].toString())["source"].toUrl(), notes));
+        // A copy of a Library paper dropped the same way is that paper.
+        const auto second = QUrl::fromLocalFile(directory.filePath("Alpha again.pdf"));
+        QVERIFY(QFile::copy(paper.toLocalFile(), second.toLocalFile()));
+        ai->ask({{"source", second}, {"scope", "paper"}, {"question", "What is this?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QVERIFY(store.sameSource(
+            store.aiThread(finished.last()[2].toMap()["threadId"].toString())["source"].toUrl(), library));
+        QVERIFY(!store.chatOnly(second));
+        // Opened by the reader (a file, Finder): a paper.
+        QVERIFY(store.keepInLibrary(notes));
+        QVERIFY(!store.chatOnly(notes));
+        QTRY_VERIFY_WITH_TIMEOUT(inLibrary(notes), 5000);
+        QVERIFY(!store.keepInLibrary(notes));
+        // To another computer: the attachment's record arrives hidden, waits for no file, and does not take the same
+        // PDF out of that computer's Library.
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        QCOMPARE(store.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        QVERIFY(store.librarySync()->syncBlocking().error.isEmpty());
+        ResearchStore ubuntu(directory.filePath("ubuntu"));
+        QVERIFY2(ubuntu.initialize(&error), qPrintable(error));
+        const auto own = QUrl::fromLocalFile(directory.filePath("ubuntu slides.pdf"));
+        QVERIFY(QFile::copy(slides.toLocalFile(), own.toLocalFile()));
+        QCOMPARE(ubuntu.addDocuments({own}), 1);
+        // Its fingerprint saved there, so the slides from the Mac would be recognized as the same PDF.
+        const auto storedSha = [&] {
+            QString sha;
+            {
+                auto peek = QSqlDatabase::addDatabase("QSQLITE", "peek");
+                peek.setDatabaseName(directory.filePath("ubuntu/owelk.sqlite3"));
+                if (peek.open()) {
+                    QSqlQuery query(peek);
+                    if (query.exec("SELECT sha256 FROM documents WHERE removed_at IS NULL") && query.next())
+                        sha = query.value(0).toString();
+                }
+            }
+            QSqlDatabase::removeDatabase("peek");
+            return sha;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(storedSha().size(), 64, 5000);
+        QCOMPARE(ubuntu.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        const auto outcome = ubuntu.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QCOMPARE(outcome.waiting, 0);
+        // Its own slides stay a paper; the Mac's two papers (Alpha, Course Notes) came; the attachment did not.
+        QTRY_COMPARE_WITH_TIMEOUT(int(ubuntu.libraryDocuments({}).size()), 3, 5000);
+        const auto there = ubuntu.libraryDocuments({});
+        QVERIFY(std::any_of(there.cbegin(), there.cend(),
+            [](const QVariant &d) { return d.toMap()["url"].toUrl().fileName() == "ubuntu slides.pdf"; }));
+        // Add to Library makes it a paper here too.
+        QCOMPARE(store.addDocuments({slides}), 1);
+        QVERIFY(!store.chatOnly(slides));
+        QTRY_VERIFY_WITH_TIMEOUT(inLibrary(slides), 5000);
         QVERIFY(ai->clearApiKey("claude"));
     }
     void readingEachPaperInFull()

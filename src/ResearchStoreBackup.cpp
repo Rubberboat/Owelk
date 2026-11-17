@@ -1,4 +1,5 @@
 #include "ResearchStore.h"
+#include "UiText.h"
 #include "WorkerConnection.h"
 
 #include <QCoreApplication>
@@ -14,6 +15,8 @@
 #include <QTimer>
 #include <QtConcurrent>
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 
 // Backups are plain folders: a consistent copy of the library database (VACUUM INTO), the annotation
 // images, and a small manifest. The search index and meaning vectors are rebuilt from
@@ -24,14 +27,40 @@ const QStringList copiedFolders{"annotations"};
 // A backup from before schema step 15 also holds capture images; they come back too, for the step to convert.
 const QStringList restoredFolders{"annotations", "captures"};
 
-bool copyFolder(const QString &from, const QString &to)
+bool sameBytes(const QString &a, const QString &b)
+{
+    QFile left(a), right(b);
+    if (left.size() != right.size() || !left.open(QIODevice::ReadOnly) || !right.open(QIODevice::ReadOnly))
+        return false;
+    while (!left.atEnd()) {
+        const auto chunk = left.read(1 << 20);
+        if (chunk.isEmpty() || chunk != right.read(chunk.size())) return false;
+    }
+    return true;
+}
+
+// earlier: the same folder in the newest earlier automatic backup, or empty. A file whose bytes match its copy
+// there becomes a hard link to that copy instead of another copy, so unchanged files cost no extra space. Links
+// only ever join backups, never the data folder, so a later change to the data cannot reach a backup.
+bool copyFolder(const QString &from, const QString &to, const QString &earlier = {})
 {
     if (!QFileInfo(from).isDir()) return true;
     QDirIterator it(from, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const auto file = it.next();
-        const auto target = to + "/" + QDir(from).relativeFilePath(file);
-        if (!QDir().mkpath(QFileInfo(target).absolutePath()) || !QFile::copy(file, target)) return false;
+        const auto relative = QDir(from).relativeFilePath(file);
+        const auto target = to + "/" + relative;
+        if (!QDir().mkpath(QFileInfo(target).absolutePath())) return false;
+        if (!earlier.isEmpty()) {
+            const QFileInfo kept(earlier + "/" + relative);
+            if (kept.isFile() && sameBytes(file, kept.filePath())) {
+                std::error_code error;
+                std::filesystem::create_hard_link(
+                    kept.filesystemFilePath(), QFileInfo(target).filesystemFilePath(), error);
+                if (!error) continue; // Otherwise (a file system without hard links) a copy as before.
+            }
+        }
+        if (!QFile::copy(file, target)) return false;
     }
     return true;
 }
@@ -51,8 +80,16 @@ struct BackupResult {
 BackupResult makeBackup(const QString &directory, const QString &parent, int keep)
 {
     const auto name = "Owelk backup " + QDateTime::currentDateTime().toString("yyyy-MM-dd HHmmss");
-    const auto target = parent + "/" + name;
-    if (!QDir().mkpath(target)) return {false, {}, "Cannot create the backup folder."};
+    // Automatic backups share unchanged files with the newest earlier one; a backup to a chosen folder is a full
+    // copy on its own.
+    QString earlier;
+    if (keep > 0) {
+        const auto backups = QDir(parent).entryList({"Owelk backup *"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        if (!backups.isEmpty()) earlier = parent + "/" + backups.last();
+    }
+    auto target = parent + "/" + name;
+    for (int n = 2; QFileInfo::exists(target); ++n) target = parent + "/" + name + " " + QString::number(n);
+    if (!QDir().mkpath(target)) return {false, {}, ui("Cannot create the backup folder.")};
     {
         WorkerConnection db(directory + "/owelk.sqlite3", true);
         QSqlQuery query(db.db);
@@ -64,7 +101,8 @@ BackupResult makeBackup(const QString &directory, const QString &parent, int kee
         }
     }
     for (const auto &folder : copiedFolders)
-        if (!copyFolder(directory + "/" + folder, target + "/" + folder)) {
+        if (!copyFolder(directory + "/" + folder, target + "/" + folder,
+                earlier.isEmpty() ? QString() : earlier + "/" + folder)) {
             QDir(target).removeRecursively();
             return {false, {}, "Cannot copy the " + folder + " folder."};
         }

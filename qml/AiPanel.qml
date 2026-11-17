@@ -174,13 +174,15 @@ Item {
             else if (kind === "selection") list.push({kind: kind, label: qsTr("Selection · ") + flat(context.selection), detail: context.selection || ""})
             else if (kind === "quote") list.push({kind: kind, label: qsTr("Quote · ") + flat(context.quote), detail: context.quote || ""})
             else if (kind === "papers") (context.papers || []).forEach(function(name) { list.push({kind: "paper", label: qsTr("Paper · ") + name}) })
+            // A collection whose papers went whole: one chip.
+            else if (kind === "collection") list.push({kind: "library", label: qsTr("Collection · ") + (context.collectionName || "") + " · " + (context.paperCount || 0) + qsTr(" papers in full")})
             else if (kind === "library" && context.readEach)
                 list.push({kind: kind, label: context.collectionName ? qsTr("Collection · ") + context.collectionName + qsTr(" · read in full")
                                              : (context.searched || []).length + qsTr(" papers read in full")})
             else if (kind === "library")
-                list.push({kind: kind, label: context.collectionName ? qsTr("Collection · ") + context.collectionName
+                list.push({kind: kind, label: (context.tooLong ? qsTr("Too long to send whole · ") : "") + (context.collectionName ? qsTr("Collection · ") + context.collectionName
                                              : !context.wholeLibrary && (context.searched || []).length > 1 ? qsTr("Passages from ") + context.searched.length + qsTr(" papers")
-                                             : qsTr("Library passages")})
+                                             : qsTr("Library passages"))})
             else if (kind === "notes") (context.notes || []).forEach(function(title) { list.push({kind: "note", label: qsTr("Note · ") + title}) })
             else if (kind === "image") {
                 const names = context.images || [], files = context.imageFiles || []
@@ -188,6 +190,8 @@ Item {
                     list.push({kind: "image", label: names[i] || qsTr("Image"), url: files[i] || ""})
             }
         })
+        // Papers among several whose PDF gave no text (missing, locked, scanned).
+        ;(context.unread || []).forEach(function(name) { list.push({kind: "paper", label: qsTr("Not read · ") + name}) })
         if (context.webSearch) list.push({kind: "web", label: qsTr("Web search")})
         return list
     }

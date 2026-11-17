@@ -110,6 +110,36 @@ ApplicationWindow {
     property bool initialized: false
     property bool restoreFailed: false
     property string notification: ""
+    // The link under the pointer (LinkReporter): where it goes, in the status bar (above the bottom edge in focus mode,
+    // when the bar is hidden); the item that told it, so only that item takes it away.
+    property string hoveredLink: ""
+    property string hoveredLinkLabel: ""
+    property var hoveredLinkOwner: null
+    function hoverLink(link, owner, label) {
+        if (link.length) {
+            hoveredLinkOwner = owner
+            hoveredLink = link
+            hoveredLinkLabel = label && label.length ? label : linkLabel(link)
+        } else if (owner === hoveredLinkOwner) {
+            hoveredLink = ""; hoveredLinkLabel = ""; hoveredLinkOwner = null
+        }
+    }
+    // A link in words: Owelk's own by what they lead to, other addresses as they are (escaped letters read).
+    function linkLabel(link) {
+        const own = /^owelk:\/\/(note|highlight|document|ai)\/([A-Za-z0-9-]+)/.exec(link)
+        if (own) {
+            const target = researchStore.linkTarget(own[1], own[2])
+            if (!target.kind) return qsTr("Not in Owelk any more")
+            const page = /#page=(\d+)/.exec(link)
+            if (own[1] === "document") return qsTr("Paper · ") + target.title + (page ? qsTr(" · p. ") + page[1] : "")
+            if (own[1] === "note") return qsTr("Note · ") + target.title
+            if (own[1] === "highlight") return qsTr("Annotation · ") + target.title
+            return target.title // "AI · …"
+        }
+        if (/^file:/i.test(link)) { try { return decodeURIComponent(link.replace(/^file:\/\//i, "")) } catch (e) { return link } }
+        try { return decodeURI(link) } catch (e) { return link }
+    }
+    onActiveChanged: if (!active && hoveredLinkOwner) hoverLink("", hoveredLinkOwner)
     property alias documents: documents
     readonly property var currentReader: documents.currentReader
     readonly property bool canPrint: !homeVisible && !restoreFailed && !!currentReader
@@ -368,6 +398,9 @@ ApplicationWindow {
         if (restoreFailed) return
         // A Word or Hangul document is shown as the PDF LibreOffice makes of it.
         if (window.isOfficeFile(source)) { window.convertOffice([source]); return }
+        // Opened by the reader (a file, a drop, search, the Library): a chat attachment becomes a paper; a chat's links
+        // open it as it is (DocumentWorkspace.openLink) (x-or-b's bed543e).
+        researchStore.keepInLibrary(source)
         documents.openDocument(researchStore.resolvedSource(source), position)
     }
     function isOfficeFile(source) { return typeof officeConverter !== "undefined" && officeConverter.isOffice(source) }
@@ -473,6 +506,35 @@ ApplicationWindow {
         const drop = Tree.droppedFiles(urls, function(url) { return researchStore.isFolder(url) })
         return drop.pdfs.length + drop.folders.length + drop.office.length + drop.web.length > 0
     }
+    // In focus mode (no status bar), where the link under the pointer goes floats at the bottom left, and at the right
+    // while the pointer is down there itself, as browsers show it. The pointer is followed only while it shows.
+    HoverHandler { id: linkPointer; enabled: linkStatus.visible }
+    Rectangle {
+        id: linkStatus
+        objectName: "linkStatus"
+        parent: Overlay.overlay
+        z: 100
+        visible: window.hoveredLink.length > 0 && !statusBar.visible
+        readonly property real above: (parent ? parent.height : 0) - (statusBar.visible ? statusBar.height : 0) - 6
+        readonly property bool atRight: linkPointer.hovered && linkPointer.point.scenePosition.x < 8 + width + 24
+                                        && linkPointer.point.scenePosition.y > above - height - 24
+        x: atRight ? parent.width - width - 8 : 8
+        y: above - height
+        width: Math.min(linkText.implicitWidth + 16, (parent ? parent.width : 0) * .5)
+        height: linkText.implicitHeight + 8
+        radius: Theme.radiusSmall
+        color: Theme.raised
+        border.color: Theme.border
+        Label {
+            id: linkText
+            objectName: "linkStatusText"
+            x: 8; width: parent.width - 16
+            anchors.verticalCenter: parent.verticalCenter
+            text: window.hoveredLinkLabel
+            elide: Text.ElideMiddle; textFormat: Text.PlainText
+            font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+        }
+    }
     function openSearchResult(result) {
         if (result.kind === "paper") openDocument(result.source, result.position)
         else if (result.kind === "highlight") researchStore.openHighlight(result.id)
@@ -560,7 +622,7 @@ ApplicationWindow {
         Qt.callLater(recordPlace)
         // Files from the command line, Finder or a second launch made before the window was ready.
         const external = initialFiles.concat(typeof appInstance !== "undefined" ? appInstance.takePending() : [])
-        if (!restoreFailed) for (let i = 0; i < external.length; ++i) documents.openDocument(external[i])
+        if (!restoreFailed) for (let i = 0; i < external.length; ++i) { researchStore.keepInLibrary(external[i]); documents.openDocument(external[i]) }
         // Home, unless the reader chose to come back to the last tabs (Settings › Appearance) and there are some.
         homeVisible = restoreFailed || (external.length === 0 && !(researchStore.setting("startup.view", "home") === "tabs" && documents.hasTabs))
         if (!restoreFailed) persist()
@@ -1331,11 +1393,24 @@ ApplicationWindow {
                 ToolTip.visible: activityHover.hovered && window.activities.length > 1
                 ToolTip.text: window.activities.map(function(a) { return a.label }).join("\n")
             }
+            // Between long work and a link or notice after it, a short line and some room.
+            Rectangle {
+                objectName: "statusDivider"
+                visible: activity.visible && statusText.text.length > 0
+                Layout.leftMargin: 8; Layout.rightMargin: 6
+                implicitWidth: 1; implicitHeight: Theme.fontCaption + 2
+                color: Theme.border
+            }
+            // While the pointer is on a link, where it goes (as a browser's status bar shows it; the middle of a long
+            // address is left out); otherwise a notice while there is one.
             Label {
+                id: statusText
+                objectName: "statusText"
+                readonly property bool showsLink: window.hoveredLink.length > 0
                 Layout.fillWidth: true
-                // A notice while there is one.
-                text: window.notification.length ? window.notification : researchStore.busy ? "Saving…" : ""
-                elide: Text.ElideRight; font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
+                text: showsLink ? window.hoveredLinkLabel : window.notification.length ? window.notification : researchStore.busy ? qsTr("Saving…") : ""
+                elide: showsLink ? Text.ElideMiddle : Text.ElideRight; textFormat: Text.PlainText
+                font.pixelSize: Theme.fontCaption; color: showsLink ? Theme.textSecondary : Theme.textTertiary
             }
             StatusIcon { objectName: "shortcutsButton"; kind: "help"; description: "Keyboard Shortcuts · ?"; onTriggered: window.showShortcuts() }
             StatusIcon { kind: "search"; description: "Search · " + Platform.keys("Ctrl+K"); onTriggered: { commandPalette.close(); searchPalette.open() } }

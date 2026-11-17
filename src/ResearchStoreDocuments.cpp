@@ -154,6 +154,67 @@ QString ResearchStore::ensureDocument(const QUrl &source)
     return id;
 }
 
+QUrl ResearchStore::chatAttachment(const QUrl &file, bool sameBytes)
+{
+    const auto url = resolvedSource(file);
+    const QFileInfo info(url.toLocalFile());
+    if (!url.isLocalFile() || !info.isFile() || info.suffix().compare("pdf", Qt::CaseInsensitive)
+        || !findDocument(url).isEmpty())
+        return url;
+    // The same PDF already in the Library (Owelk's own copy of it, say): that paper.
+    if (sameBytes) {
+        const auto hash = FileFingerprint::sha256(url.toLocalFile());
+        QSqlQuery same(m_database);
+        same.prepare("SELECT url FROM documents WHERE sha256=? AND kind='pdf' AND removed_at IS NULL LIMIT 1");
+        same.addBindValue(hash);
+        if (!hash.isEmpty() && same.exec() && same.next()) return QUrl(same.value(0).toString());
+        // A paper added a moment ago has no fingerprint saved yet (its details are still being read): its file's, once
+        // known (as in adoptFile; nothing is read again here).
+        QSqlQuery pending(m_database);
+        if (!hash.isEmpty()
+            && pending.exec("SELECT url FROM documents WHERE sha256='' AND kind='pdf' AND removed_at IS NULL"))
+            while (pending.next()) {
+                const QUrl other(pending.value(0).toString());
+                if (other.isLocalFile() && FileFingerprint::knownSha256(other.toLocalFile()) == hash) return other;
+            }
+    }
+    // Otherwise the chat's own attachment: a document, so its pages and the answer's citations open, kept out of
+    // the Library (its list, Owelk's copies, the shared folder's PDFs, search) until Add to Library.
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    QSqlQuery query(m_database);
+    query.prepare("INSERT INTO documents(id,url,added_at,removed_at,chat_only) VALUES(?,?,?,?,1)");
+    query.addBindValue(id);
+    query.addBindValue(url.toString());
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) return url;
+    refreshMetadata(id, url, false);
+    return url;
+}
+
+bool ResearchStore::keepInLibrary(const QUrl &source)
+{
+    const auto document = chatOnly(source) ? findDocument(source) : QString();
+    if (document.isEmpty()) return false;
+    QSqlQuery query(m_database);
+    query.prepare("UPDATE documents SET removed_at=NULL,trashed_at=NULL,chat_only=0 WHERE id=?");
+    query.addBindValue(document);
+    if (!query.exec()) return false;
+    announceDocumentsChanged();
+    return true;
+}
+
+bool ResearchStore::chatOnly(const QUrl &source) const
+{
+    const auto url = resolvedSource(source);
+    if (!url.isLocalFile()) return false;
+    QSqlQuery query(m_database);
+    query.prepare("SELECT 1 FROM documents WHERE url=? AND chat_only=1 AND removed_at IS NOT NULL");
+    query.addBindValue(url.toString());
+    return query.exec() && query.next();
+}
+
 void ResearchStore::loadDocumentNames()
 {
     m_titles.clear();

@@ -33,6 +33,7 @@ Commits not listed below are undecided.
 | 1ac9db2, 8c4b564 | 1b4fb94 | Picture pets with a face for each moment, and the background picture behind Home and around PDF pages (reimplemented beside the cat, up to three pets out, the Pets window) |
 | 1ac9db2, 8c4b564 | a424799 | Pet pictures trimmed to what they draw (upstream's keptPicture) and the background picture through the pages under the ink (upstream's PictureLayer); this fork adds the photo cut-out on macOS and the switch for the pages |
 | upstream/main 2d606ee (AI: src/ai, AiController, AiPanel, AiRuns, AiTab, ThreadsPanel, AiNotice, AiNames, ResearchStoreAi, askedPapers/paperOverviews/replaceNote, schema 17 and 22 as this fork's 21 and 22, LibrarySync ai_folders, ContextTap, LinkReporter, Theme.redrawText) | upstream AI | The AI taken whole (2026-11-16, docs/UPSTREAM_AI_PORT.md); this fork keeps translateSearch, the Paper Guide, its Gloss popup and its answer typeface |
+| 6e9c710, bfd14b4, 2d606ee, 5c82a6b, f90fe77, a70e02a, 843a2db, 8722852, bed543e (without its reading time), 7588e94, 8bb9e4d, 2d65441, 390dfce, cf0b19c, e6e8580, 2bfd419 | Nov 13-16 batch | link status, Copy Citation, papers attached to chats (schema 24 chat_only), backups, index shrink, sync log, web cache, build |
 | 4883602, af3c064, cde0687 (without iOS) | Reading Guide | feat: a Reading Guide marks a paper's key passages with comments, added from the chat's card; it replaces this fork's Paper Guide (schema 23 highlights.ai_origin; HistoryStep.more from bd00948) |
 | 17a0254 (without the pet) | three lines | feat: a paper marked as read offers three lines about it (Write Note, Draft with AI) |
 | 07ddd9e | readable answers | feat: readable AI answers (size, line spacing, a centred column in wide chat tabs, native glyphs), set in Settings › AI › Answer text; without its Back-to-the-question fix and translations |
@@ -42,6 +43,9 @@ Commits not listed below are undecided.
 
 | Upstream | Why |
 |---|---|
+| 5c1525f, 8e1fd0a | For You sync timing: built on upstream's For You (explain-all, summaries), which this fork's For You does not have. |
+| 1b4b1c8, 6c00c7e | Cloned copies in the sync folder: built on upstream's sync passes (removeUnusedPapers, sendMissingPapers, FileCopy). |
+| 46de7cd, 3796110, 4b68b1b, f901509 | Chat attachments syncing and their cleanup: upstream's sync engine (sync_gone, chat-files) and Words. |
 | cfd387c, 23f15a4 | Settings categories and search: For You has a page of its own here (noted with 7048e9f). |
 | bb8b2a8 | Mouse Back/Forward: left out with the For You port (noted with 7048e9f). |
 | 959f08e (CI part) | Only its test change was taken (a5c53df). |

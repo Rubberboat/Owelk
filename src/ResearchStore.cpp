@@ -526,6 +526,25 @@ bool ResearchStore::initialize(QString *error)
                 }
                 return true;
             }},
+        // Chat attachments: a PDF from elsewhere attached to an AI chat is a document (its pages and citations open)
+        // that stays out of the Library until it is added. Added only where it is missing, as in step 22.
+        {24, {},
+            [](QSqlDatabase &db, QString *error) {
+                QSqlQuery columns(db);
+                if (!columns.exec("PRAGMA table_info(documents)")) {
+                    *error = columns.lastError().text();
+                    return false;
+                }
+                bool present = false;
+                while (columns.next()) present = present || columns.value(1).toString() == "chat_only";
+                columns.finish();
+                QSqlQuery change(db);
+                if (!present && !change.exec("ALTER TABLE documents ADD COLUMN chat_only INTEGER NOT NULL DEFAULT 0")) {
+                    *error = change.lastError().text();
+                    return false;
+                }
+                return true;
+            }},
     };
     if (!migrateSchema(m_database, steps, error, m_directory + "/backups")) return false;
     loadDocumentNames();
@@ -617,11 +636,14 @@ bool ResearchStore::saveSession(const QVariantMap &input)
         if (!source.isLocalFile()) continue;
         const auto document = ensureDocument(source);
         if (document.isEmpty()) continue;
+        // Saving an unchanged position writes nothing, so the sync log only grows when the reader moved (most saves
+        // repeat the last one). Not an upsert: its plain INSERT would override the sync triggers' OR REPLACE.
+        const auto place
+            = QString::fromUtf8(QJsonDocument::fromVariant(reader.value("position")).toJson(QJsonDocument::Compact));
         QSqlQuery position(m_database);
-        position.prepare("INSERT OR REPLACE INTO reading_positions(document_id,position) VALUES(?,?)");
-        position.addBindValue(document);
-        position.addBindValue(
-            QString::fromUtf8(QJsonDocument::fromVariant(reader.value("position")).toJson(QJsonDocument::Compact)));
+        position.prepare("INSERT OR REPLACE INTO reading_positions(document_id,position) SELECT ?,? WHERE NOT "
+                         "EXISTS(SELECT 1 FROM reading_positions WHERE document_id=? AND position=?)");
+        for (const auto &bound : {document, place, document, place}) position.addBindValue(bound);
         if (!position.exec()) {
             m_database.rollback();
             emit message(tr("Cannot save document position: %1").arg(position.lastError().text()));
@@ -652,6 +674,8 @@ bool ResearchStore::rememberDocument(const QUrl &url)
         return false;
     }
     const auto document = ensureDocument(url);
+    // A chat attachment opens as it is: not into the Library, Recent or the search index (Add to Library does that).
+    if (chatOnly(url)) return true;
     QSqlQuery query(m_database);
     query.prepare("INSERT OR REPLACE INTO recent_documents(document_id,opened_at) VALUES(?,?)");
     query.addBindValue(document);

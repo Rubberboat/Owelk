@@ -390,6 +390,11 @@ Rectangle {
         MenuItem { text: "Add to Favorites"; onTriggered: batchMenu.urls.forEach(function(u) { researchStore.setFavorite(u, true) }) }
         MenuSeparator {}
         MenuItem { text: "Copy BibTeX"; onTriggered: { researchStore.copyText(researchStore.bibtex(batchMenu.urls)); researchStore.notify("BibTeX copied.") } }
+        Menu {
+            title: "Copy Citations"
+            MenuItem { text: "IEEE"; onTriggered: researchStore.copyCitations(batchMenu.urls, "ieee") }
+            MenuItem { text: "APA"; onTriggered: researchStore.copyCitations(batchMenu.urls, "apa") }
+        }
         MenuItem { objectName: "batchRenameToTitles"; text: "Rename Files After Papers"; onTriggered: researchStore.renamePapersToTitles(batchMenu.urls) }
         MenuSeparator {}
         MenuItem {

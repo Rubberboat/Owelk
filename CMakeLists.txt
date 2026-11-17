@@ -3,6 +3,16 @@ project(Owelk VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Qt's printing module finds the CUPS headers once and keeps the path. When the Mac's developer tools change
+# (Command Line Tools <-> Xcode, xcode-select), a kept path from the other SDK comes before the C++ headers and
+# nothing compiles ("<cmath> tried including <math.h>"): it follows the SDK in use instead.
+if(APPLE)
+    execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE OWELK_SDK OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(OWELK_SDK AND EXISTS "${OWELK_SDK}/usr/include/cups")
+        set(CUPS_INCLUDE_DIR "${OWELK_SDK}/usr/include" CACHE PATH "CUPS headers, from the SDK in use" FORCE)
+        set(CUPS_LIBRARIES "${OWELK_SDK}/usr/lib/libcups.tbd" CACHE FILEPATH "CUPS library, from the SDK in use" FORCE)
+    endif()
+endif()
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Pdf PdfQuick Sql Concurrent PrintSupport Widgets Network WebEngineQuick)
 qt_standard_project_setup(REQUIRES 6.9)
 # A smaller build. -O2 rather than CMake's -O3 for Release. Everything Owelk compiles ends up inside the one
@@ -13,7 +23,7 @@ endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
-qt_add_library(owelk_core STATIC src/SearchText.cpp src/SearchText.h src/ResearchStore.cpp src/ResearchStoreHighlights.cpp src/ResearchStoreRelink.cpp src/ResearchStoreSearch.cpp src/ResearchStoreDocuments.cpp src/ResearchStoreLibrary.cpp src/ResearchStoreNotes.cpp src/ResearchStoreAi.cpp src/ResearchStoreBackup.cpp src/ResearchStoreExport.cpp src/ResearchStoreAnchors.cpp src/ResearchStoreHistory.cpp src/ResearchStoreCitations.cpp src/LibrarySync.cpp src/LibrarySync.h src/ForYou.cpp src/ForYouOpenAlex.cpp src/ForYou.h src/ResearchStorePapers.cpp src/ResearchStoreTrash.cpp src/MathRenderer.cpp src/MathRenderer.h src/PaperMetadata.cpp src/PaperMetadata.h src/MetadataLookup.cpp src/MetadataLookup.h src/ai/AiService.cpp src/ai/AiService.h src/ai/ChatGptAccount.cpp src/ai/ChatGptAccount.h src/UiText.h src/ai/AiProviders.cpp src/ai/AiProviders.h src/ai/AiContext.cpp src/ai/AiContext.h src/ai/Keychain.cpp src/ai/Keychain.h src/ResearchStore.h src/SelectionGeometry.cpp src/SelectionGeometry.h src/PaperIndex.cpp src/PaperIndex.h src/ReferenceFinder.cpp src/ReferenceFinder.h src/AppInstance.cpp src/AppInstance.h src/SemanticIndex.cpp src/SemanticIndex.h src/PdfPrinting.cpp src/PdfPrinting.h src/PdfAccess.cpp src/PdfAccess.h src/AnnotatedPdf.cpp src/AnnotatedPdf.h src/FileFingerprint.cpp src/FileFingerprint.h src/SchemaMigration.h src/WorkerConnection.h src/ui/Theme.cpp src/ui/Theme.h src/ui/DesktopPet.cpp src/ui/DesktopPet.h src/OfficeConverter.cpp src/OfficeConverter.h src/PictureSearch.cpp src/PictureSearch.h src/ui/AppIcon.cpp src/ui/AppIcon.h src/ui/WindowChrome.cpp src/ui/WindowChrome.h)
+qt_add_library(owelk_core STATIC src/SearchText.cpp src/SearchText.h src/ResearchStore.cpp src/CitationStyle.cpp src/CitationStyle.h src/ResearchStoreHighlights.cpp src/ResearchStoreRelink.cpp src/ResearchStoreSearch.cpp src/ResearchStoreDocuments.cpp src/ResearchStoreLibrary.cpp src/ResearchStoreNotes.cpp src/ResearchStoreAi.cpp src/ResearchStoreBackup.cpp src/ResearchStoreExport.cpp src/ResearchStoreAnchors.cpp src/ResearchStoreHistory.cpp src/ResearchStoreCitations.cpp src/LibrarySync.cpp src/LibrarySync.h src/ForYou.cpp src/ForYouOpenAlex.cpp src/ForYou.h src/ResearchStorePapers.cpp src/ResearchStoreTrash.cpp src/MathRenderer.cpp src/MathRenderer.h src/PaperMetadata.cpp src/PaperMetadata.h src/MetadataLookup.cpp src/MetadataLookup.h src/ai/AiService.cpp src/ai/AiService.h src/ai/ChatGptAccount.cpp src/ai/ChatGptAccount.h src/UiText.h src/ai/AiProviders.cpp src/ai/AiProviders.h src/ai/AiContext.cpp src/ai/AiContext.h src/ai/Keychain.cpp src/ai/Keychain.h src/ResearchStore.h src/SelectionGeometry.cpp src/SelectionGeometry.h src/PaperIndex.cpp src/PaperIndex.h src/ReferenceFinder.cpp src/ReferenceFinder.h src/AppInstance.cpp src/AppInstance.h src/SemanticIndex.cpp src/SemanticIndex.h src/PdfPrinting.cpp src/PdfPrinting.h src/PdfAccess.cpp src/PdfAccess.h src/AnnotatedPdf.cpp src/AnnotatedPdf.h src/FileFingerprint.cpp src/FileFingerprint.h src/SchemaMigration.h src/WorkerConnection.h src/ui/Theme.cpp src/ui/Theme.h src/ui/DesktopPet.cpp src/ui/DesktopPet.h src/OfficeConverter.cpp src/OfficeConverter.h src/PictureSearch.cpp src/PictureSearch.h src/ui/AppIcon.cpp src/ui/AppIcon.h src/ui/WindowChrome.cpp src/ui/WindowChrome.h)
 target_link_libraries(owelk_core PUBLIC Qt6::Core Qt6::Gui Qt6::Pdf Qt6::Sql Qt6::Concurrent Qt6::PrintSupport Qt6::Widgets Qt6::Network)
 target_include_directories(owelk_core PUBLIC src src/ai src/ui)
 # Annotated PDF export writes real PDF annotations with qpdf (brew qpdf, apt libqpdf-dev, vcpkg qpdf).
