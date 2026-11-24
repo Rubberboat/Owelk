@@ -44,6 +44,14 @@
 - 로컬 테스트 서버·키 저장소 접근을 허용한 전체 ctest는 12묶음 중 10묶음 통과. 기존 macOS offscreen 인쇄 대화상자 타임아웃과 전체 reader_interactions의 WebEngine 초기화 SIGSEGV는 지속됨.
 
 
+## 추가 단계 (2026-11-24): upstream 11월 17~19일 업데이트
+
+- Reading Guide가 표시마다 모양을 고릅니다(b7cdd67): 글자 위 형광펜, 코멘트, 옆 여백의 짧은 라벨, 그림·표 전체 테두리(Figures에서 찾듯 캡션으로 찾음). Settings › AI › Reading guide에서 Detailed(쪽마다 1개쯤, 8~30개, 설명 자세히, 기본)와 Concise(3쪽에 1개쯤, 5~12개, 한 문장)를 고릅니다. 이 포크의 정돈된 가이드 글(제목·글머리표)과 표시 카드 모양은 그대로 두고 종류 아이콘·그림 이름만 더했습니다. 이 일을 위해 upstream의 그림·표 찾기(ReferenceFinder::figures)를 함께 옮겼습니다.
+- 채팅마다 쓰다 만 질문과 읽던 위치를 기억합니다(f9c1d66). 채팅 탭·Threads·PDF 탭을 오가도 질문창 글이 섞이거나 맨 끝으로 튀지 않습니다. 한글을 조합하는 중에 채팅을 바꿔도 마지막 글자가 그 채팅에 남습니다(82971a8).
+- 논문에서 Ask AI를 하면 여러 채팅 중 마지막으로 쓴 채팅으로 갑니다(a4ede36). 채팅 탭을 눌러도 Document 패널의 Symbols는 마지막 PDF의 것을 유지합니다(2befd44). 채팅을 노트로 저장 아이콘이 내보내기 모양(873790a).
+- 동기화 버그(b4a29de의 동기화 부분만): 동기화를 켜면 "있으면 고치고 없으면 넣는" 저장이 조용히 실패했습니다. 이 포크에서는 For You 주제·팔로우 인물·상태 저장과 논문 다시 연결 때 읽던 위치가 해당합니다(테스트로 실패 재현 후 수정 확인). 동기화가 켜진 채 Owelk를 열면 예전 트리거를 새로 만듭니다. upstream의 읽은 시간 부분은 이 포크에 그 기능이 없어 뺐습니다.
+- 검증: AiTest 28, AnnotationTest 13(모든 종류의 AI 표시 포함), store_and_pdf 70(동기화 수정 테스트 포함), tst_aitab 11(채팅별 질문 기억), PDF 리더 57, 나머지 ctest 통과(picture_pets_ui 기존 실패 그대로). 실제 화면·AI 답은 확인하지 못했습니다.
+
 ## 추가 단계 (2026-11-17): Reading Guide 표시가 논문에 붙도록, 읽기 좋게, 패널 좌우 이동
 
 - 고침: Reading Guide의 표시 카드에서 Add to Paper를 눌러도 PDF에 안 보이던 문제. 표시는 저장됐지만 upstream 코드가 "형광펜 바뀜" 신호만 보내고, 이 포크의 리더는 논문별 신호(readerHighlightsChanged)를 받아야 다시 그리기 때문이었습니다. AI 표시 추가·한꺼번에 지우기가 이제 그 논문의 리더에 바로 그려집니다.
@@ -182,9 +190,15 @@
 | 7–10. 문서·웹·탭 | PDF·암호 PDF·분할·탭 단축키, 웹 탭(진행 막대·프레임 PDF 안내), 이름 있는 탭 그룹(접기·Collection 저장), AI 탭 정리(승인 후 적용) | Reader Mode, 웹 탭 상태 유지, OS 창 분리 |
 | 11. 정리 | 라이브러리(Papers·Notes·Trash, Collection·Tag·읽기 상태·중복·색인 제외), 논문·노트·AI 대화를 함께 담는 휴지통, 관련 논문·노트 | Smart Collection |
 | 12–16. 검색·커맨드 | FTS5 본문(+OCR), 단어 순서 무관·점수 순위, 범위 칩·검색어 조건, 선택적 의미 검색(Ollama·OpenAI), 명령 팔레트 | — |
+<<<<<<< ours
 | 17–21. 주석·연결 | 5색 주석·코멘트, 영역 표시(캡션 함께), 노트 링크·역링크, 주석 포함 PDF 내보내기(표준 주석). 이전 Captures는 주석·노트로 통합(스키마 15) | Figure 자동 인식 |
 | 22–27. 노트·AI | Markdown 노트, AI 4종(Claude API, OpenAI API, ChatGPT 계정, Ollama), 모델·추론 강도·Fast, 이미지·PDF/웹 영역 첨부(저장 안 함), Thread(논문별 자동 + 여러 논문을 묶는 나만의 Thread)와 그 안의 Chat, 채팅에 여러 논문(3편까지 전문, 그 이상은 구절 검색)·Collection·라이브러리 전체 첨부, 선호 언어, 논문 비교표, 쪽별 번역·논문 요약, 탭·Collection AI 정리 | 라이브러리 전체에 묻기(v0.6) |
 | 28–32. 데이터·기술 | C++20 + Qt Quick/PDF/WebEngine, 공유 폴더를 통한 컴퓨터 간 동기화(Google Drive·Dropbox·Syncthing, 항목별 나중 변경 우선), SQLite(라이브러리 스키마 19, 색인 4, 업그레이드 전 백업), 백업·복원, Markdown·BibTeX 내보내기, 단축키 변경, macOS·Linux·Windows 키 저장소, 로컬 설치 스크립트, 자동 테스트 7묶음 | Linux/Windows 실기기, 배포 패키지 |
+=======
+| 17–21. 주석·연결 | 5색 주석·코멘트, 영역 표시(캡션 함께), AI 읽기 가이드의 표시(제안 카드에서 골라 추가, 한 번에 실행 취소, AI 표시 구분·필터, 표시에서 그 대화로 묻기), 노트 링크·역링크, 주석 포함 PDF 내보내기(표준 주석). 이전 Captures는 주석·노트로 통합(스키마 15) | Figure 자동 인식 |
+| 22–27. 노트·AI | Markdown 노트, AI 5종(Claude API, OpenAI API, ChatGPT 계정(공식 Sign in with ChatGPT: 브라우저 로그인, 답은 ChatGPT 플랜 사용, 갱신 토큰만 키 저장소에), ChatGPT 계정(Codex), Ollama), 모델·추론 강도·Fast, 웹 검색(입력창 아래 지구본, AI 설정마다 기억: ChatGPT 계정·Codex는 처음부터 켜짐, API 키는 검색마다 요금이 붙어 처음엔 꺼짐. 켜져 있으면 각 AI의 자체 검색을 쓸지는 AI가 질문마다 판단(최근 연구·논문 이후 방법·자료에 없는 사실은 예시일 뿐)하고 웹 출처는 링크로 답함, Codex는 `web_search="live"`(끄면 "disabled"), OpenAI·ChatGPT 계정은 `web_search` 도구, Claude는 `web_search_20260209`(이전 모델은 `web_search_20250305`) 5번까지·링크 없이 인용한 페이지는 답 끝 Sources에, 검색어는 생각 줄에 "Searching the web: …", Ollama는 없음, 보낸 질문에 Web search 칩), 이미지·PDF/웹 영역 첨부(저장 안 함), 채팅마다 입력 중인 질문과 읽던 자리 기억(다른 채팅·탭에 갔다 와도 그 채팅의 질문과 위치가 돌아옴, 새 채팅은 새 채팅끼리, 고치던 질문은 남기지 않고 고치기 전 글로, Owelk가 켜져 있는 동안), Threads 패널(채팅 폴더: 논문별 자동 생성·직접 만들기·끌어 옮기기, 최근순·Manual 정렬(Manual은 끌어서 대화·Thread 순서를 정하고, 그 순서는 대화·Thread의 position 열로 다른 컴퓨터와 동기화, 새 것은 맨 위), 검색), 채팅에 여러 논문(ChatGPT·Claude 앱처럼 "들어가면 전부, 넘치면 검색": 첨부한 논문과 Collection의 논문(60편까지)은 고른 AI가 한 번에 읽는 양 안이면 몇 편이든 모든 쪽을 그대로 보냄(Claude 약 180만 자, OpenAI·ChatGPT·Codex 약 60만 자, Ollama 3만 자에서 지금까지의 대화를 뺀 만큼). 넘치면 논문마다 개요(색인에서 첫 부분(초록·서론)과 결론, 논문당 최대 4,000자 + 2,000자, 40편까지)와 질문에 맞는 구절로 바꾸고 보낸 질문 칩에 "Too long to send whole"을 표시, 그 대화의 다음 질문도 검색. 한 편만 넘치면 앞쪽부터 한도까지 보내고 잘렸다고 알림. 그래도 AI가 너무 길다고 거절하면 한 번 다시: 여러 편은 검색으로, 한 편은 앞 1/3로. 여러 편 중 열 수 없거나 글자가 없는(스캔) PDF는 건너뛰고 칩에 "Not read"로 알림. 질문 없이 넘치면(요약 같은 동작) 논문마다 개요로 답함. 여러 편을 읽는 동안 "Reading N papers…". 질문을 고치면 함께 보낸 논문·Collection도 다시 붙음. 라이브러리 전체는 항상 검색. 그래서 "전부 요약해줘"처럼 주제어가 없는 질문도 모든 논문에 닿음. 답의 Sources에는 인용한 것만. 4편 이상이나 Collection이면 칩 옆 Read each paper in full(2~8편)을 켜면 그 질문 하나만 논문마다 따로 요청해 본문(편마다 그 AI가 한 번에 읽는 양까지)을 읽고 질문에 맞춘 메모(쪽 인용 포함)를 받은 뒤 그 메모로 답함: 동시에 3편(Ollama는 1편), 진행 표시 "Reading each paper in full · 2 of 5 done", Stop은 읽는 중인 것까지 모두 멈춤, 답의 인용은 각 논문의 그 쪽으로 이동)·Collection·라이브러리 전체 첨부, 노트 첨부와 AI 노트 제안(고친 노트·새 노트를 카드로 보여 주고 Apply/Create를 눌러야 저장, Undo), Reading Guide(개요·읽는 순서와 논문 표시 제안: 하이라이트·코멘트·여백 글 상자·그림/표 영역 중 AI가 골라 씀, Settings › AI › Reading guide에서 Detailed(쪽당 1개쯤, 8~30개)·Concise(3쪽에 1개쯤, 5~12개), HIGHLIGHTS.md), 채팅 첨부(Library에 없는 PDF를 채팅에 붙이면 Library 목록·Owelk 사본·동기화되는 PDF·Recent·검색 색인에 넣지 않고, 같은 PDF가 Library에 있으면 그 논문으로; 답의 인용으로 열면 그대로 보이고 리더 위에 "Attached to an AI chat, not in your Library" + Add to Library, 파일·끌어다 놓기·Finder로 직접 열면 논문이 됨, 대화에 논문 없이 끌어다 놓은 PDF는 그 대화의 논문이자 첨부, 읽은 시간·검색에도 넣지 않음, 다른 컴퓨터의 같은 PDF 논문과 합치지 않음(그 논문이 Library에서 빠지지 않게), 스키마 24 `documents.chat_only`. 첨부 PDF와 채팅 사진은 공유 폴더로 다른 컴퓨터에 가서 그곳 데이터 폴더(`chat-files`, `ai-attachments`)에 놓이고 인용·사진 칩이 열림(사진은 기다리는 파일로 세지 않고, 가진 컴퓨터가 폴더에 없으면 실행마다 한 번 다시 넣음). 대화를 완전히 삭제해도 첨부와 그 위의 표시·링크는 남음(다른 컴퓨터에서 동시에 Library에 넣었거나 표시한 것을 잃지 않게). Settings › Library › Files의 Unused chat attachments → Clean Up…: 어떤 대화(휴지통 포함)·답의 인용·노트·표시·링크·Collection·Tag도 쓰지 않는 첨부만 확인 후 모든 컴퓨터에서 지우고, 받아 온 사본은 휴지통으로, 공유 폴더의 PDF와 하루 지난 쓰이지 않는 사진도 지움(사용자가 붙인 원래 파일은 그대로)), 선호 언어, 논문 비교표, 쪽별 번역·논문 요약, 탭·Collection AI 정리 | 라이브러리 전체에 묻기(v0.6) |
+| 28–32. 데이터·기술 | C++20 + Qt Quick/PDF/WebEngine, 공유 폴더를 통한 컴퓨터 간 동기화(Google Drive·Dropbox·Syncthing, 항목별 나중 변경 우선), SQLite(라이브러리 스키마 24, 색인 5, 업그레이드 전 백업), 백업·복원, Markdown·BibTeX 내보내기, 단축키 변경, macOS·Linux·Windows 키 저장소, 로컬 설치 스크립트(macOS·Linux `install-local.sh`, Windows `install-local.ps1`, 모두 `tools/qt.txt`의 Qt 6.11.3 하나로 고정), Docker 빌드·테스트, 자동 테스트 9묶음(동기화 호환 포함)과 iPad XCTest | Linux/Windows 실기기, 배포 패키지 |
+>>>>>>> theirs
 
 ## 우선순위
 
@@ -251,7 +265,7 @@
 - 그림·표·알고리즘·수식 위에서 우클릭하면 `Ask AI about Figure 3`처럼 그 대상을 찾아(캡션·번호·영역, 2단 쪽은 단 단위) 이미지와 이름을 AI 대화에 첨부합니다. 열려 있는 대화가 있으면(패널이 숨겨져 있어도) 거기에, 없으면 그 논문으로 새 대화를 엽니다. 선택한 글과 PDF·웹 영역도 같습니다.
 - 우클릭은 상황별로 필요한 것만 보여 줍니다(선택 / 대상 위 / 빈 본문). 채팅 첨부 메뉴는 This Paper · Region of the PDF · Image.
 - Gloss: 선택한 단어는 문맥상 뜻과 번역, 문장은 번역을 옆 팝업에 바로 보여 줍니다(빠른 모델, 대화에 남기지 않음).
-- Document 패널 Symbols 칸: 논문의 기호 목록(뜻, 정의된 쪽 / Background, 누르면 정의 문장으로 이동·강조·Back). 목록이 있으면 기호에 마우스를 올릴 때 뜻이 뜹니다(글리프 어디서나 인식). Related에 연결된 노트를 합쳤습니다.
+- Document 패널 Symbols 칸: 논문의 기호 목록(뜻, 정의된 쪽 / Background, 누르면 정의 문장으로 이동·강조·Back). 마지막으로 앞에 있던 PDF의 것이 계속 보입니다: 채팅·웹·노트 탭이나 Home을 눌러도 그대로이고 다른 PDF를 눌러야 바뀝니다. 채팅이 앞에 있을 때 기호를 누르면 그 논문 탭이 앞으로 옵니다. 목록이 있으면 기호에 마우스를 올릴 때 뜻이 뜹니다(글리프 어디서나 인식). Related에 연결된 노트를 합쳤습니다.
 - Settings → AI: 기본 모델·추론 강도를 목록에서 고름, 설명 수준(쉽게·예시 / 간단히), 모든 질문에 붙는 추가 지시, Gloss 모델·추론 강도(Gloss 창에서도 바꿈).
 - AI 패널: 지난 질문 위에 함께 보낸 첨부(논문·선택·그림 이름과 미리보기, 마우스를 올리면 크게)가 보입니다. 대화는 여러 개 골라 휴지통으로 옮기고, Library의 Trash(논문·노트·AI 대화를 함께)에서 되살리거나 영구 삭제합니다(30일 뒤 자동 삭제).
 - 논문 본문은 요청 맨 앞에 두고 캐시 표시를 붙여, 같은 논문에 대한 반복 질문 비용을 줄였습니다(Claude·OpenAI).

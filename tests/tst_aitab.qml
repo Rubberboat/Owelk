@@ -184,6 +184,24 @@ Item {
             verify(text.text.indexOf("<b>") >= 0 || text.text.indexOf("font-weight") >= 0, "bold drawn")
             verify(text.text.indexOf("**") < 0)
         }
+        // x-or-b's f9c1d66: each chat keeps what was typed in it; another chat in the same view shows its own.
+        function test_eachChatKeepsItsUnsentQuestion() {
+            const a = newChat("First"), b = newChat("Second")
+            const tab = createTemporaryObject(tabComponent, scene, {threadId: a, width: 500, height: 600})
+            tryCompare(tab.controller, "threadId", a)
+            let box = null
+            tryVerify(function() { box = visualChild(findChild(tab, "aiTabPanel"), "aiQuestion"); return !!box })
+            box.text = "half a question about the first"
+            tab.threadId = b
+            tryCompare(tab.controller, "threadId", b)
+            tryCompare(box, "text", "")
+            box.text = "for the second"
+            tab.threadId = a
+            tryCompare(tab.controller, "threadId", a)
+            tryCompare(box, "text", "half a question about the first")
+            tab.threadId = b
+            tryCompare(box, "text", "for the second")
+        }
         function test_thePanelOffersToOpenAChatInATab() {
             const id = newChat("Panel chat")
             const controller = createTemporaryObject(controllerComponent, null)

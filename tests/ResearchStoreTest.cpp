@@ -38,6 +38,45 @@
 class ResearchStoreTest : public QObject {
     Q_OBJECT
 private slots:
+    // x-or-b's b4a29de, in this fork: with sync on, an upsert on a synced table (For You's topics here) is saved, and
+    // the older triggers (OR REPLACE, which turned such an upsert into a failing INSERT) are made again.
+    void upsertsAreSavedWithSyncOn()
+    {
+        QTemporaryDir directory;
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        const auto dataDir = directory.filePath("data");
+        {
+            ResearchStore store(dataDir);
+            QVERIFY(store.initialize(nullptr));
+            QCOMPARE(store.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+            auto *forYou = qobject_cast<ForYou *>(store.forYou());
+            QVERIFY(forYou->saveTopics({QVariantMap{{"id", "t1"}, {"words", "radar"}}}));
+            // Changed: the upsert updates the row, which the update trigger notes.
+            QVERIFY(forYou->saveTopics({QVariantMap{{"id", "t1"}, {"words", "radar odometry"}}}));
+            QCOMPARE(forYou->topics().value(0).toMap()["words"].toString(), QString("radar odometry"));
+            // The triggers an older version made.
+            WorkerConnection db(dataDir + "/owelk.sqlite3", false);
+            QSqlQuery query(db.db);
+            QVERIFY(query.exec("DROP TRIGGER sync_foryou_topics_update"));
+            QVERIFY(query.exec("CREATE TRIGGER sync_foryou_topics_update AFTER UPDATE ON foryou_topics WHEN NOT "
+                               "EXISTS(SELECT 1 FROM sync_pause) BEGIN INSERT OR REPLACE INTO sync_dirty(tbl,key,time,"
+                               "device) VALUES('foryou_topics',json_array(OLD.id),1,NULL); INSERT OR REPLACE INTO "
+                               "sync_dirty(tbl,key,time,device) VALUES('foryou_topics',json_array(NEW.id),1,NULL); END"));
+        }
+        // Opened again with sync on: made again with the upsert, and a change is saved.
+        ResearchStore store(dataDir);
+        QVERIFY(store.initialize(nullptr));
+        {
+            WorkerConnection db(dataDir + "/owelk.sqlite3", true);
+            QSqlQuery query(db.db);
+            QVERIFY(query.exec("SELECT sql FROM sqlite_master WHERE name='sync_foryou_topics_update'") && query.next());
+            QVERIFY(!query.value(0).toString().contains("OR REPLACE INTO sync_dirty"));
+        }
+        auto *forYou = qobject_cast<ForYou *>(store.forYou());
+        QVERIFY(forYou->saveTopics({QVariantMap{{"id", "t1"}, {"words", "lidar"}}}));
+        QCOMPARE(forYou->topics().value(0).toMap()["words"].toString(), QString("lidar"));
+    }
     void readingReminderSurvivesRestartAndStaysWithItsPaper()
     {
         QTemporaryDir dir;

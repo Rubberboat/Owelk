@@ -245,15 +245,19 @@ Item {
             let m
             while ((m = one.exec(inner)) !== null && found.length < 30) {
                 const page = parseInt(value(m[1], "page"), 10), quote = value(m[1], "quote").replace(/\s+/g, " ").trim()
-                if (!(page >= 1 && page <= 10000) || quote.length < 8) continue
+                // highlight, comment and text sit on words (quote); region outlines a figure or table by its label.
+                const kind = ["highlight", "comment", "text", "region"].indexOf(value(m[1], "kind")) >= 0 ? value(m[1], "kind") : "highlight"
+                const figure = value(m[1], "figure").replace(/\s+/g, " ").trim().slice(0, 40)
+                const body = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, kind === "text" ? 120 : 2000)
+                if (!(page >= 1 && page <= 10000) || (kind === "region" ? !figure.length : quote.length < 8) || (kind === "text" && !body.length)) continue
                 const type = value(m[1], "type")
-                found.push({page: page, quote: quote.slice(0, 600), type: ["claim", "term", "method", "result"].indexOf(type) >= 0 ? type : "claim",
-                            body: m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 2000)})
+                found.push({page: page, kind: kind, quote: quote.slice(0, 600), figure: figure,
+                            type: ["claim", "term", "method", "result"].indexOf(type) >= 0 ? type : "claim", body: body})
             }
             return found
         }
         const markList = function(list) {
-            return list.map(function(m) { return "- p. " + m.page + " · “" + m.quote + "”" + (m.body.length ? " — " + m.body : "") }).join("\n")
+            return list.map(function(m) { return "- p. " + m.page + " · " + (m.kind === "region" ? m.figure : "“" + m.quote + "”") + (m.body.length ? " — " + m.body : "") }).join("\n")
         }
         // Suggested next questions and the chat's name are kept apart once the answer is saved; while it is
         // written they do not show.
@@ -283,7 +287,7 @@ Item {
         const marks = noteBlocks((messages[index] || {}).content).marks, origin = markOrigin(index)
         if (!thread.source || !thread.source.toString().length) { error = qsTr("This chat is not about a paper."); return false }
         const list = marks.filter(function(m, i) { return chosen.indexOf(i) >= 0 })
-                          .map(function(m) { return {page: m.page - 1, quote: m.quote, color: researchStore.aiMarkColor(m.type), body: m.body} })
+                          .map(function(m) { return {page: m.page - 1, kind: m.kind, quote: m.quote, figure: m.figure, color: researchStore.aiMarkColor(m.type), body: m.body} })
         if (!list.length || !origin.length) return false
         researchStore.addAiMarks(thread.source, origin, list)
         return true
@@ -299,7 +303,7 @@ Item {
     // Where a proposed mark would go: its page, with its words lit up.
     function markLink(mark) {
         const paper = thread.source && thread.source.toString().length ? researchStore.documentLinkId(thread.source) : ""
-        return paper.length ? "owelk://document/" + paper + "#page=" + mark.page + "&q=" + encodeURIComponent(mark.quote) : ""
+        return paper.length ? "owelk://document/" + paper + "#page=" + mark.page + "&q=" + encodeURIComponent(mark.kind === "region" ? mark.figure : mark.quote) : ""
     }
     // The whole conversation as a note: each question quoted above its answer, then links to the conversation and
     // its paper. It opens beside the paper (or in a tab), where its AI button can have it rewritten. Its id.
@@ -411,6 +415,31 @@ Item {
     readonly property var answeringThreads: runs ? runs.answeringThreads : []
     function continuing(saved) { return runs.continuing(saved) }
     readonly property var queuedHere: runs ? runs.queued[threadId] || [] : []
+    // What is typed in the question box and not sent (the view keeps it here) belongs to the conversation it was
+    // typed in (draftThread; "" a new one): opening another conversation puts that one's in the box, and coming back
+    // brings this one's again (AiRuns.drafts). The box's text is held here while shown, and kept in AiRuns once the
+    // view leaves it; a view just made leaves the others' alone until it holds one (draftHeld).
+    property string draft: ""
+    property string draftThread: ""
+    property bool draftHeld: false
+    onDraftChanged: draftHeld = true
+    function keepDraft() { if (runs && draftHeld) runs.keepDraft(draftThread, draft) }
+    // The box is about to be kept for its conversation: a syllable still being composed (Korean) goes in first.
+    signal draftLeaving()
+    onThreadIdChanged: {
+        if (threadId === draftThread) return
+        draftLeaving()
+        keepDraft()
+        draftThread = threadId
+        const text = runs ? runs.drafts[threadId] || "" : ""
+        if (runs) runs.keepDraft(threadId, "")
+        if (text !== draft) { draft = text; draftRequested(text) }
+        draftHeld = true
+    }
+    Component.onDestruction: keepDraft()
+    // Where the conversation's view was read, for a view opening it again (AiRuns.places).
+    function keepPlace(thread, place) { if (runs && thread.length) runs.places[thread] = place }
+    function placeOf(thread) { return runs && thread.length ? runs.places[thread] || null : null }
     // Asked while an answer is still coming: it goes next (from AiRuns), with the model chosen now.
     function queue(question) {
         const text = question.trim()
@@ -460,6 +489,8 @@ Item {
         request = -1; streaming = false
         answer = ""; error = ""; pendingQuestion = ""; usedModel = ""; truncated = false
         thinkingText = ""; progressText = ""; thinkingSeconds = 0; translatePage = -1
+        // An edit left unsent: what was typed before it goes back in the box (and is what this conversation keeps).
+        if (editing.length && draft !== draftBeforeEdit) { draft = draftBeforeEdit; draftRequested(draftBeforeEdit) }
         editing = ""
     }
     // The last question asked again (the same, with what went with it) or edited replaces its turn; nothing is
@@ -469,6 +500,8 @@ Item {
         && messages[messages.length - 1].role === "assistant" && messages[messages.length - 2].role === "user"
     // The question being edited (its message id): sent, it and its answer give way to the new turn.
     property string editing: ""
+    // What was in the question box when the edit began, back in it when the edit is cancelled or left.
+    property string draftBeforeEdit: ""
     signal draftRequested(string text)
     // The last turn taken out, to be put back if its replacement fails (AiRuns).
     function takeLastTurn() {
@@ -516,6 +549,7 @@ Item {
         if (context.collectionWhole && context.collection) Object.assign(next, {scope: "library", collection: context.collection, collectionName: context.collectionName || ""})
         spec = next
         images = (context.imageFiles || []).map(function(url, i) { return {url: url, name: (context.images || [])[i] || qsTr("Image")} })
+        if (!editing.length) draftBeforeEdit = draft
         editing = asked.id
         draftRequested(asked.display || "")
         focusRequested()
@@ -525,7 +559,7 @@ Item {
         if (!editing.length) return
         editing = ""
         spec = runs.continuing(thread); images = []
-        draftRequested("")
+        draftRequested(draftBeforeEdit)
     }
     // A new conversation with this one's turns up to the answer at index (the original stays); its id.
     function branchFrom(index) {
@@ -549,7 +583,11 @@ Item {
     }
     // Attaching (a figure or region, the selection, a picture) adds to the conversation open in the AI panel, even
     // while the panel is hidden, or starts one; a page translation starts its own thread.
+    // When this chat was last used, among all chats (AiNames.nextChatUse): what a paper attaches goes to the latest.
+    property int usedAt: 0
+    function markUsed() { usedAt = AiNames.nextChatUse() }
     function begin(next) {
+        markUsed()
         if (next.attach) {
             if (next.region) attachFigure(next)
             else if (next.image) attachPicture(next)
@@ -642,6 +680,7 @@ Item {
         spec = next
     }
     function send(question) {
+        markUsed()
         ensureConversation()
         error = ""
         if (thread.trashed) { error = qsTr("Restore this conversation to continue it."); return false }
@@ -732,7 +771,8 @@ Item {
             if (id === root.request) {
                 const r = root.runs.running[id] || ({})
                 root.usedModel = r.model || ""; root.truncated = !!r.truncated
-                if (root.threadId !== thread) { root.threadId = thread; root.thread = researchStore.aiThread(thread); researchStore.markOpened("ai", thread) }
+                // A new chat saved: what is being typed meanwhile is still this chat's.
+                if (root.threadId !== thread) { root.draftThread = thread; root.threadId = thread; root.thread = researchStore.aiThread(thread); researchStore.markOpened("ai", thread) }
                 return
             }
             // Asked in another view of this conversation, or its next waiting question: shown here too.

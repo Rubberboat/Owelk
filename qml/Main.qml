@@ -144,6 +144,11 @@ ApplicationWindow {
     readonly property var currentReader: documents.currentReader
     readonly property bool canPrint: !homeVisible && !restoreFailed && !!currentReader
                                     && currentReader.isActive && currentReader.canPrint
+    // The paper the Document panel's Symbols show: the PDF last in front. A chat, web page, note or Home in front
+    // leaves it; only another PDF in front changes it.
+    property url symbolsPaper: ""
+    readonly property url frontPdf: !homeVisible && currentReader && currentReader.isActive && currentReader.pdfReady ? currentReader.source : ""
+    onFrontPdfChanged: if (frontPdf.toString().length) symbolsPaper = frontPdf
     // Shortcuts the reader changed in Settings (id → keys; "" turns one off).
     property var shortcutOverrides: Shortcuts.parse(researchStore.setting("shortcuts"))
     function keys(id) { return Shortcuts.keys(id, shortcutOverrides, Qt.platform.os) }
@@ -1185,6 +1190,7 @@ ApplicationWindow {
             onThreadsToggled: window.togglePanel("threads")
             side: "left"; panels: window.leftPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
+            symbolsPaper: window.symbolsPaper
             aiController: aiController
             onSettingsRequested: settingsDialog.openPage("ai")
             navigationMode: window.navigationMode
@@ -1229,6 +1235,8 @@ ApplicationWindow {
         DocumentWorkspace {
             id: documents
             aiRuns: aiRuns
+            panelChat: aiController
+            panelChatShown: window.aiVisible
             homeArea: homeView
             readingFocus: window.focusedReading
             visible: !window.homeVisible
@@ -1263,6 +1271,7 @@ ApplicationWindow {
             onThreadsToggled: window.togglePanel("threads")
             side: "right"; panels: window.rightPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
+            symbolsPaper: window.symbolsPaper
             aiController: aiController
             onSettingsRequested: settingsDialog.openPage("ai")
             navigationMode: window.navigationMode

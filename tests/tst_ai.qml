@@ -388,6 +388,594 @@ Item {
             compare(ai.messages.length, 2)
             compare(ai.thread.title, "What is the main claim?")
         }
+        function test_5a_anAnswerGoesOnWhileAnotherConversationIsOpen() {
+            const ai = findChild(workspace, "aiController")
+            const p = panel()
+            const answered = Qt.createQmlObject('import QtTest; SignalSpy { signalName: "answered" }', p)
+            answered.target = ai
+            const other = researchStore.aiThreads("What is the main claim?")[0].id
+            ai.newThread()
+            verify(ai.send("Which answer goes on?"))
+            const first = ai.request
+            // Another conversation at once: the first is not stopped.
+            verify(ai.openThread(other))
+            compare(ai.streaming, false)
+            compare(ai.request, -1)
+            verify(ai.running[first] !== undefined)
+            // Its finishing does not read the open one again (which would start its view over at the top).
+            const reread = Qt.createQmlObject('import QtTest; SignalSpy { signalName: "threadChanged" }', p)
+            reread.target = ai
+            // It is saved to its own conversation, and a card says it is ready.
+            tryVerify(function() { return ai.running[first] === undefined }, 10000)
+            const saved = researchStore.aiThreads("Which answer goes on?")
+            compare(saved.length, 1)
+            compare(researchStore.aiThread(saved[0].id).messages.length, 2)
+            tryCompare(answered, "count", 1)
+            compare(answered.signalArguments[0][0], saved[0].id)
+            compare(reread.count, 0)
+            compare(findChild(p, "aiConversation").following, true)
+            reread.destroy()
+            compare(ai.answeringThreads.length, 0)
+            // Opened again: the saved answer, nothing still writing.
+            verify(ai.openThread(saved[0].id))
+            compare(ai.streaming, false)
+            compare(ai.messages.length, 2)
+            answered.destroy()
+        }
+        function test_5b_aQuestionAskedWhileAnsweringGoesNext() {
+            const ai = findChild(workspace, "aiController")
+            const p = panel()
+            ai.newThread()
+            verify(ai.send("First of two"))
+            // Asked while the first answer is coming: it waits, shown under it, and goes once that answer is done.
+            verify(ai.queue("Second of two"))
+            compare(ai.queuedHere.length, 1)
+            tryVerify(function() { return visualChild(p, "aiQueued-0") !== null })
+            tryVerify(function() { return !ai.streaming && ai.messages.length === 4 }, 15000)
+            compare(ai.messages[0].display, "First of two")
+            compare(ai.messages[2].display, "Second of two")
+            compare(ai.queuedHere.length, 0)
+            // Taken back before it went: not asked.
+            verify(ai.send("Third"))
+            verify(ai.queue("Never asked"))
+            ai.unqueue(0)
+            tryVerify(function() { return !ai.streaming && ai.messages.length === 6 }, 15000)
+            wait(200)
+            compare(ai.messages.length, 6)
+            // Send now: the answer coming stops, the chosen one goes first, the other still waits its turn.
+            verify(ai.send("Fourth"))
+            verify(ai.queue("After it"))
+            verify(ai.queue("Asked now"))
+            tryVerify(function() { return visualChild(p, "aiQueuedSend-1") !== null })
+            compare(visualChild(p, "aiQueuedSend-1").text, "Send now")
+            mouseClick(visualChild(p, "aiQueuedSend-1"))
+            tryVerify(function() { return ai.streaming && ai.pendingQuestion === "Asked now" }, 10000)
+            compare(ai.queuedHere.length, 1)
+            tryVerify(function() { return !ai.streaming && !ai.queuedHere.length && ai.messages[ai.messages.length - 2].display === "After it" }, 20000)
+            compare(ai.messages[ai.messages.length - 4].display, "Asked now")
+        }
+        function test_5c_aChatInATabFollowsThePanel() {
+            const ai = findChild(workspace, "aiController")
+            const p = panel()
+            const id = researchStore.aiThreads("First of two")[0].id
+            // Open in the panel and in a tab of its own.
+            verify(ai.openThread(id))
+            verify(workspace.documents.openAiThread(id, true))
+            workspace.homeVisible = false
+            let tab = null
+            tryVerify(function() {
+                const view = workspace.documents.groupView(workspace.documents.activeGroup)
+                tab = view && view.aiTab
+                return !!tab && tab.controller.threadId === id
+            })
+            const inTab = tab.controller
+            const before = inTab.messages.length
+            compare(ai.messages.length, before)
+            // Asked in the panel: the tab shows the same answer coming, and a question asked in the tab meanwhile
+            // waits in both.
+            verify(ai.send("Asked in the panel"))
+            tryCompare(inTab, "streaming", true)
+            compare(inTab.pendingQuestion, "Asked in the panel")
+            verify(inTab.queue("Asked in the tab"))
+            compare(ai.queuedHere.length, 1)
+            // Both answered in turn, both views showing all of it.
+            tryVerify(function() { return !ai.streaming && !inTab.streaming && ai.messages.length === before + 4 && inTab.messages.length === before + 4 }, 15000)
+            compare(inTab.messages[before + 2].display, "Asked in the tab")
+            // Only once in the window, and gone with its conversation's tab closed.
+            verify(workspace.documents.openAiThread(id, true))
+            let count = 0
+            Tree.leaves(workspace.documents.tree).forEach(function(g) { g.tabs.forEach(function(t) { if (t.kind === "ai" && t.threadId === id) ++count }) })
+            compare(count, 1)
+            workspace.documents.closeActiveTab()
+        }
+        function test_5d_aChatDraggedFromThePanelOpensBesideTheTabs() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const id = researchStore.aiThreads("First of two")[0].id
+            const chatTabs = function() {
+                let list = []
+                Tree.leaves(d.tree).forEach(function(g) { g.tabs.forEach(function(t) { if (t.kind === "ai" && t.threadId === id) list.push(g.id) }) })
+                return list
+            }
+            verify(ai.openThread(id))
+            const handle = findChild(panel(), "aiTitleDrag")
+            verify(handle.enabled)
+            const from = Qt.point(10, handle.height / 2)
+            d.openLibrary({})
+            // Over Home: a new tab.
+            workspace.homeVisible = true
+            const home = findChild(workspace, "homeView")
+            testInput.pointerDrag(handle, from, handle.mapFromItem(home, home.width / 2, home.height / 2), false)
+            tryVerify(function() { return !workspace.homeVisible && chatTabs().length === 1 })
+            compare(d.dropTarget, null)
+            // Beside the tabs: that tab goes into a split of its own.
+            const groups = d.groupCount
+            let view = d.groupView(d.activeGroup)
+            testInput.pointerDrag(handle, from, handle.mapFromItem(view, view.width - 15, view.height / 2), false)
+            tryCompare(d, "groupCount", groups + 1)
+            compare(chatTabs(), [d.activeGroup])
+            // Not in a tab yet: a new one opens in the split; let go over the panel, nothing changes.
+            d.closeActiveTab()
+            tryCompare(d, "groupCount", groups)
+            compare(chatTabs().length, 0)
+            const before = JSON.stringify(d.snapshot().tree)
+            testInput.pointerDrag(handle, from, Qt.point(from.x + 40, from.y + 30), false)
+            wait(50)
+            compare(JSON.stringify(d.snapshot().tree), before)
+            compare(d.draggedTab, "")
+            view = d.groupView(d.activeGroup)
+            testInput.pointerDrag(handle, from, handle.mapFromItem(view, view.width - 15, view.height / 2), false)
+            tryCompare(d, "groupCount", groups + 1)
+            compare(chatTabs(), [d.activeGroup])
+            tryVerify(function() { const v = d.groupView(d.activeGroup); return !!v && !!v.aiTab && v.aiTab.controller.threadId === id })
+            // Out of the Threads list the same.
+            d.closeActiveTab()
+            tryCompare(d, "groupCount", groups)
+            workspace.threadsVisible = true
+            const list = threadsList(), threads = findChild(workspace, "threadsPanel")
+            let at = -1
+            tryVerify(function() { at = rowIndex(list, function(r) { return r.type === "chat" && r.chat.id === id }); return at >= 0 })
+            list.positionViewAtIndex(at, ListView.Contain)
+            tryVerify(function() { return list.itemAtIndex(at) !== null })
+            const row = list.itemAtIndex(at)
+            tryVerify(function() { view = d.groupView(d.activeGroup); return !!view && Math.abs(view.width - d.width) < 2 })
+            testInput.pointerDrag(threads, row.mapToItem(threads, 40, row.height / 2), threads.mapFromItem(view, view.width - 15, view.height / 2), false)
+            tryCompare(d, "groupCount", groups + 1)
+            compare(chatTabs(), [d.activeGroup])
+            compare(threads.draggingOut, false)
+            compare(d.draggedTab, "")
+            workspace.threadsVisible = false
+            d.closeActiveTab(); d.closeActiveTab()
+        }
+        function test_5dd_aChatOpenedInANewTabLeavesThePanel() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(ai.openThread(id))
+            const button = findChild(panel(), "aiOpenInTab")
+            tryCompare(button, "visible", true)
+            workspace.homeVisible = true
+            mouseClick(button)
+            let view = null
+            tryVerify(function() { view = d.groupView(d.activeGroup); return !!view && !!view.aiTab && view.aiTab.controller.threadId === id })
+            compare(workspace.homeVisible, false)
+            // The tab shows it now; the panel closes rather than show it twice.
+            compare(workspace.panelShown("ai"), false)
+            verify(!findChild(view.aiTab, "aiOpenInTab").visible)
+            d.closeActiveTab()
+            workspace.showAi()
+            panel()
+        }
+        function test_5e_aChatTabTakesThePaperBesideIt() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const id = researchStore.aiThreads("First of two")[0].id
+            workspace.openDocument(fixtureSource)
+            workspace.homeVisible = false
+            tryVerify(function() { return !!workspace.currentReader && workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            const paper = workspace.currentReader, paperGroup = d.activeGroup
+            const canvas = findChild(paper, "pdfCanvas" + paper.paneIndex)
+            d.placeChat(id, {group: paperGroup, edge: "right"})
+            let tab = null
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === id })
+            const chatGroup = d.activeGroup
+            // Its paper is the one beside it.
+            tryCompare(tab.controller, "reader", paper)
+            tab.controller.attachPaper()
+            verify(researchStore.sameSource(tab.controller.spec.source, fixtureSource)
+                   || (tab.controller.spec.papers || []).some(function(url) { return researchStore.sameSource(url, fixtureSource) }))
+            // A selection asked about in that paper goes to the chat beside it, not to the AI panel.
+            d.activateGroup(paperGroup)
+            const panelSpec = JSON.stringify(ai.spec)
+            paper.aiRequested({attach: true, source: fixtureSource, page: 0, selection: "Words from beside"})
+            verify(tab.controller.spec.selection.indexOf("Words from beside") >= 0)
+            compare(JSON.stringify(ai.spec), panelSpec)
+            compare(d.activeGroup, chatGroup)
+            // A region goes back to the conversation that asked for it.
+            const inPanel = ai.images.length, inTab = tab.controller.images.length
+            verify(tab.controller.captureRegion())
+            canvas.regionSelected(0, Qt.rect(.1, .1, .3, .2))
+            compare(tab.controller.images.length, inTab + 1)
+            compare(ai.images.length, inPanel)
+            d.activateGroup(paperGroup)
+            verify(ai.captureRegion())
+            canvas.regionSelected(0, Qt.rect(.1, .4, .3, .2))
+            compare(ai.images.length, inPanel + 1)
+            compare(tab.controller.images.length, inTab + 1)
+            ai.images = []; tab.controller.images = []
+            d.activateGroup(chatGroup); d.closeActiveTab()
+            d.activateGroup(paperGroup); d.closeActiveTab()
+        }
+        function test_5f_theLastTurnIsAskedAgainEditedOrBranched() {
+            const ai = findChild(workspace, "aiController")
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(ai.openThread(id))
+            tryVerify(function() { return ai.canRedo })
+            const p = panel(), box = findChild(p, "aiQuestion")
+            const before = ai.messages.length, asked = ai.messages[before - 2]
+            // Asked again: the same question, with what went with it, in place of the last turn.
+            verify(ai.askAgain())
+            compare(ai.pendingQuestion, asked.display)
+            tryVerify(function() { return !ai.streaming && ai.messages.length === before && ai.messages[before - 2].id !== asked.id }, 15000)
+            compare(ai.messages[before - 2].content, asked.content)
+            compare(ai.messages[before - 2].display, asked.display)
+            // Edited: back in the question box; sent, it replaces the last turn. Cancelled, nothing changes.
+            verify(ai.editLast())
+            compare(box.text, asked.display)
+            verify(findChild(p, "aiEditing").visible)
+            ai.cancelEdit()
+            compare(ai.editing, "")
+            compare(box.text, "")
+            verify(ai.editLast())
+            verify(ai.send("Edited question"))
+            compare(ai.editing, "")
+            tryVerify(function() { return !ai.streaming && ai.messages.length === before && ai.messages[before - 2].display === "Edited question" }, 15000)
+            // Asked again and it fails: the turn comes back, with what went wrong.
+            const kept = JSON.stringify(ai.messages.map(function(m) { return m.content }))
+            researchStore.setSetting("ai.baseUrl.claude", "http://127.0.0.1:9/")
+            verify(ai.askAgain())
+            tryVerify(function() { return !ai.streaming && ai.error.length > 0 && ai.messages.length === before }, 15000)
+            compare(JSON.stringify(ai.messages.map(function(m) { return m.content })), kept)
+            researchStore.setSetting("ai.baseUrl.claude", testInput.webFixture("/").toString())
+            ai.error = ""
+            // A new chat from the first answer; this one stays whole.
+            const branch = ai.branchFrom(1)
+            verify(branch.length > 0)
+            compare(researchStore.aiThread(branch).messages.length, 2)
+            compare(ai.messages.length, before)
+            researchStore.purgeAiThreads([branch])
+        }
+        function test_5h_aChatSavedAsANote() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(ai.openThread(id))
+            workspace.homeVisible = false
+            // The whole chat as a note: each question quoted above its answer, with a link back; it opens.
+            const note = ai.saveChatAsNote()
+            verify(note.length > 0)
+            const body = researchStore.note(note).body
+            const asked = ai.messages.filter(function(m) { return m.role === "user" })
+            verify(body.indexOf("> " + asked[0].display) >= 0)
+            verify(body.indexOf("> " + asked[asked.length - 1].display) >= 0)
+            verify(body.indexOf("Mock answer") >= 0)
+            verify(body.indexOf("owelk://ai/" + id) >= 0)
+            tryVerify(function() { const v = d.groupView(d.activeGroup); return !!v && v.isNote })
+            d.closeActiveTab()
+        }
+        function test_5i_questionsSuggestedNextAreAskedWithAClick() {
+            const ai = findChild(workspace, "aiController")
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(ai.openThread(id))
+            // Under the last answer only; a click asks one.
+            verify(researchStore.appendAiMessage(id, {role: "user", content: "Q", display: "Q"}))
+            verify(researchStore.appendAiMessage(id, {role: "assistant", content: "A", context: {followUps: ["What next?", "Why?"]}}))
+            tryVerify(function() { return ai.canRedo && ai.messages[ai.messages.length - 1].content === "A" })
+            const p = panel()
+            let chip = null
+            tryVerify(function() { chip = findChild(p, "aiFollowUp-0"); return !!chip && chip.visible })
+            compare(chip.text, "What next?")
+            const before = ai.messages.length
+            chip.clicked()
+            tryVerify(function() { return !ai.streaming && ai.messages.length === before + 2 }, 15000)
+            compare(ai.messages[before].display, "What next?")
+            // While an answer is written, its block of questions does not show.
+            compare(ai.noteBlocks("Text\n\n<followups>\nOne?").text, "Text")
+        }
+        function test_5j_answersReadInAColumnAtTheirOwnSize() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(d.openAiThread(id, true))
+            workspace.homeVisible = false
+            let tab = null
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === id })
+            const conversation = findChild(tab, "aiConversation"), last = tab.controller.messages.length - 1
+            let answer = null
+            tryVerify(function() { answer = findChild(conversation, "aiMessage-" + last); return !!answer && answer.visible && answer.width > 0 })
+            compare(answer.font.pixelSize, Theme.answerSize)
+            compare(answer.renderType, TextEdit.NativeRendering)
+            // In a wide tab the turns keep to a column in the middle; the question box keeps to it too.
+            verify(conversation.width > Theme.answerWidth)
+            const left = function(item) { return item.mapToItem(conversation, 0, 0).x }
+            tryVerify(function() { return Math.abs(answer.width - Theme.answerWidth) < 1 })
+            fuzzyCompare(left(answer), (conversation.width - Theme.answerWidth) / 2, 1)
+            const box = findChild(tab, "aiComposer")
+            tryVerify(function() { return Math.abs(box.width - Theme.answerWidth) < 1 && Math.abs(left(box) - left(answer)) < 1 })
+            Theme.answerColumn = false
+            tryVerify(function() { return Math.abs(answer.width - conversation.width) < 1 })
+            fuzzyCompare(left(answer), 0, 1)
+            Theme.answerColumn = true
+            // Tighter lines make the same answer shorter; sharp text can be turned off.
+            const comfortable = answer.contentHeight
+            Theme.answerSpacing = "compact"
+            tryVerify(function() { return answer.contentHeight < comfortable })
+            Theme.answerSpacing = "comfortable"
+            Theme.answerNative = false
+            compare(answer.renderType, TextEdit.QtRendering)
+            Theme.answerNative = true
+            d.closeActiveTab()
+        }
+        function test_5k_aClickOnTheTitleRenamesTheChat() {
+            const ai = findChild(workspace, "aiController")
+            const id = researchStore.aiThreads("First of two")[0].id
+            verify(ai.openThread(id))
+            const p = panel(), title = findChild(p, "aiThreadTitle"), field = findChild(p, "aiThreadTitleField")
+            const before = ai.thread.title
+            // Return keeps the new name; Escape leaves the old one.
+            mouseClick(title, 10, title.height / 2)
+            tryCompare(field, "visible", true)
+            compare(field.text, before)
+            verify(field.activeFocus)
+            field.text = "Renamed in place"
+            keyClick(Qt.Key_Return)
+            tryCompare(field, "visible", false)
+            tryCompare(ai.thread, "title", "Renamed in place")
+            compare(researchStore.aiThread(id).title, "Renamed in place")
+            mouseClick(title, 10, title.height / 2)
+            tryCompare(field, "visible", true)
+            field.text = "Not kept"
+            keyClick(Qt.Key_Escape)
+            tryCompare(field, "visible", false)
+            compare(researchStore.aiThread(id).title, "Renamed in place")
+            verify(researchStore.renameAiThread(id, before))
+        }
+        // Long chats to move around in: six questions, each with an answer of several paragraphs.
+        function longChat(title) {
+            const id = researchStore.createAiThread({title: title, provider: "claude", model: "claude-opus-5-5"})
+            for (let i = 0; i < 6; ++i) {
+                researchStore.appendAiMessage(id, {role: "user", content: title + " question " + i, display: title + " question " + i})
+                researchStore.appendAiMessage(id, {role: "assistant", content: (title + " paragraph " + i + " " + "word ".repeat(60) + "\n\n").repeat(5)})
+            }
+            return id
+        }
+        // The turn at the top of the conversation and how far into it the view is.
+        function topOf(conversation) {
+            let index = conversation.indexAt(1, conversation.contentY)
+            if (index < 0) index = conversation.indexAt(1, conversation.contentY + conversation.spacing + 1)
+            return {index: index, offset: conversation.contentY - conversation.itemAtIndex(index).y}
+        }
+        function test_5l_eachChatKeepsItsQuestionAndPlace() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const was = ai.threadId
+            const a = longChat("Alpha"), b = longChat("Beta")
+            const p = panel(), box = findChild(p, "aiQuestion"), conversation = findChild(p, "aiConversation")
+            // Chat A, read up to its third question with something typed; then chat B, at its end.
+            verify(ai.openThread(a))
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            box.text = "123"
+            conversation.contentY = conversation.itemAtIndex(4).y + 30
+            compare(conversation.following, false)
+            const readA = topOf(conversation)
+            compare(readA.index, 4)
+            verify(ai.openThread(b))
+            // B shows its own (nothing yet) and opens at its end.
+            compare(box.text, "")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            verify(conversation.nearEnd)
+            box.text = "456"
+            // Back to A: what was typed there and where it was read.
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            compare(ai.draft, "123")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            compare(conversation.following, false)
+            const backA = topOf(conversation)
+            compare(backA.index, readA.index)
+            fuzzyCompare(backA.offset, readA.offset, 2)
+            // B again: its own question, still at its end.
+            verify(ai.openThread(b))
+            compare(box.text, "456")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            verify(conversation.nearEnd)
+            // A new chat starts with nothing typed; what is typed in it comes back with the next new chat.
+            ai.newThread()
+            compare(box.text, "")
+            box.text = "for a new chat"
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            ai.newThread()
+            compare(box.text, "for a new chat")
+            box.text = ""
+            // An edit cancelled puts back what was being typed.
+            verify(ai.openThread(a))
+            tryVerify(function() { return ai.canRedo })
+            verify(ai.editLast())
+            compare(box.text, "Alpha question 5")
+            ai.cancelEdit()
+            compare(box.text, "123")
+            // An edit left for another chat is not kept as A's question.
+            verify(ai.editLast())
+            verify(ai.openThread(b))
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            box.text = ""
+            verify(ai.openThread(b))
+            box.text = ""
+            // In a tab: a PDF in front of it and back, the chat's question and place come back.
+            verify(d.openAiThread(a, true))
+            workspace.homeVisible = false
+            let tab = null
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            const inTab = findChild(tab, "aiConversation"), tabBox = findChild(tab, "aiQuestion")
+            tryCompare(inTab, "laidOut", true)
+            waitForPolish(inTab)
+            tabBox.text = "typed in the tab"
+            inTab.contentY = inTab.itemAtIndex(3).y + 40
+            const readInTab = topOf(inTab)
+            compare(readInTab.index, 3)
+            workspace.openDocument(fixtureSource)
+            tryVerify(function() { const v = d.groupView(d.activeGroup); return v && !v.aiTab })
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            const again = findChild(tab, "aiConversation")
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in the tab")
+            tryCompare(again, "laidOut", true)
+            waitForPolish(again)
+            const backInTab = topOf(again)
+            compare(backInTab.index, readInTab.index)
+            fuzzyCompare(backInTab.offset, readInTab.offset, 2)
+            // Two chat tabs in one strip share a view: B's tab shows B's question, A's tab A's again.
+            const aTab = d.activeGroup
+            verify(d.openAiThread(b, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === b })
+            compare(d.activeGroup, aTab)
+            tryCompare(findChild(tab, "aiQuestion"), "text", "")
+            findChild(tab, "aiQuestion").text = "typed in B's tab"
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in the tab")
+            verify(d.openAiThread(b, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === b })
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in B's tab")
+            findChild(tab, "aiQuestion").text = ""
+            d.closeActiveTab()
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            findChild(tab, "aiQuestion").text = ""
+            d.closeActiveTab()
+            if (was.length) verify(ai.openThread(was))
+            researchStore.purgeAiThreads([a, b])
+        }
+        // Symbols stay with the PDF last in front: a chat tab in front (in the paper's strip or a split of its own)
+        // leaves them; only another PDF in front changes them. A symbol clicked brings its paper back to the front.
+        function test_5m_symbolsStayWithThePaperLastInFront() {
+            const d = workspace.documents
+            const before = {document: workspace.documentVisible, mode: workspace.navigationMode, ai: workspace.aiVisible, files: workspace.filesVisible}
+            const chat = longChat("Symbols")
+            const hadOutline = !!Tree.leaves(d.tree).some(function(g) { return g.tabs.some(function(t) { return researchStore.sameSource(t.source, outlineSource) }) })
+            workspace.openDocument(outlineSource)
+            workspace.homeVisible = false
+            tryVerify(function() { return !!workspace.currentReader && workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, outlineSource) })
+            const paperGroup = d.activeGroup, outlineTab = Tree.find(d.tree, paperGroup).activeTab
+            workspace.showDocumentView(2)
+            let nav = null
+            tryVerify(function() { nav = findChild(workspace, "pdfNavigationPanel"); return !!nav })
+            const view = findChild(nav, "symbolsView"), title = findChild(nav, "documentTitle")
+            function showing(source) {
+                return view.visible && researchStore.sameSource(nav.symbolsPaper, source) && title.text === researchStore.displayName(source)
+            }
+            tryVerify(function() { return showing(outlineSource) })
+            // A chat tab in front of the paper's strip.
+            verify(d.openAiThread(chat, true))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !!v.aiTab })
+            verify(showing(outlineSource))
+            // Moved to a split of its own and clicked there.
+            verify(d.moveActiveTabToSplit("right"))
+            const chatGroup = d.activeGroup
+            verify(chatGroup !== paperGroup)
+            tryVerify(function() { const v = d.groupView(chatGroup); return v && !!v.aiTab })
+            d.activateTab(outlineTab)
+            tryVerify(function() { return workspace.currentReader.isActive && researchStore.sameSource(workspace.currentReader.source, outlineSource) })
+            d.activateGroup(chatGroup)
+            tryVerify(function() { return !workspace.currentReader.isActive })
+            verify(showing(outlineSource))
+            // Another PDF in front changes them, and they stay with it.
+            d.activateGroup(paperGroup)
+            verify(d.openDocument(fixtureSource))
+            tryVerify(function() { return showing(fixtureSource) })
+            d.activateGroup(chatGroup)
+            tryVerify(function() { return !workspace.currentReader.isActive })
+            verify(showing(fixtureSource))
+            // A symbol clicked with the chat in front goes to the paper, in its own strip.
+            nav.symbols = [{symbol: "x", meaning: "a test symbol", page: 2, quote: ""}]
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.width > 0 && row.height > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryCompare(d, "activeGroup", paperGroup)
+            tryVerify(function() { return workspace.currentReader.isActive && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            // The chat back in the paper's strip, in front of it: the click brings the paper's tab to the front.
+            d.closeTab(d.aiTabOf(chat).id)
+            tryVerify(function() { return !d.groupView(chatGroup) })
+            d.activateGroup(paperGroup)
+            verify(d.openAiThread(chat, true))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !!v.aiTab })
+            verify(showing(fixtureSource))
+            workspace.currentReader.jumpToPage(4, 0)
+            tryCompare(workspace.currentReader, "currentPage", 4)
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.visible && row.width > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !v.isAi })
+            verify(workspace.currentReader.isActive)
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            // A Home tab in front of the paper's strip (its reader lets the paper go): still the paper's, and a click
+            // brings the paper back at that page.
+            workspace.currentReader.jumpToPage(4, 0)
+            tryCompare(workspace.currentReader, "currentPage", 4)
+            d.newHomeTab()
+            const homeTab = Tree.find(d.tree, paperGroup).activeTab
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && v.isHome })
+            verify(showing(fixtureSource))
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.visible && row.width > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !v.isHome })
+            tryVerify(function() { return workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            d.closeTab(homeTab)
+            nav.symbols = []
+            d.closeTab(d.aiTabOf(chat).id)
+            researchStore.purgeAiThreads([chat])
+            // The tests after this one read the paper from its first page, with no Outline tab added.
+            workspace.currentReader.jumpToPage(0, 0)
+            tryCompare(workspace.currentReader, "currentPage", 0)
+            if (!hadOutline) d.closeTab(outlineTab)
+            tryVerify(function() { return workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            workspace.navigationMode = before.mode
+            workspace.documentVisible = before.document
+            workspace.aiVisible = before.ai
+            workspace.filesVisible = before.files
+        }
+        function test_5g_aPaperMarkedAsReadOffersThreeLines() {
+            const d = workspace.documents, bar = findChild(workspace, "summaryBar")
+            workspace.openDocument(fixtureSource)
+            workspace.homeVisible = false
+            tryVerify(function() { return !!workspace.currentReader && workspace.currentReader.pdfReady })
+            const paperGroup = d.activeGroup
+            researchStore.setReadingState(fixtureSource, "unread")
+            verify(researchStore.setReadingState(fixtureSource, "read"))
+            tryCompare(bar, "visible", true)
+            // Again while already read: nothing new.
+            bar.visible = false
+            verify(researchStore.setReadingState(fixtureSource, "read"))
+            wait(400)
+            compare(bar.visible, false)
+            // Several at once (the Library's selection): nothing is offered.
+            researchStore.setReadingState(fixtureSource, "unread"); researchStore.setReadingState(outlineSource, "unread")
+            researchStore.setReadingState(fixtureSource, "read"); researchStore.setReadingState(outlineSource, "read")
+            wait(400)
+            compare(bar.visible, false)
+            // Drafted by the AI: a note beside the paper whose empty lines become the answer, with a link to it.
+            const note = workspace.writeSummary(fixtureSource, true)
+            verify(note.length > 0)
+            verify(researchStore.note(note).body.indexOf(d.summaryLines) >= 0)
+            verify(d.activeGroup !== paperGroup)
+            tryVerify(function() { return researchStore.note(note).body.indexOf("Mock answer") >= 0 }, 15000)
+            const body = researchStore.note(note).body
+            compare(body.indexOf(d.summaryLines), -1)
+            verify(body.indexOf("owelk://ai/") >= 0)
+            verify(body.indexOf("owelk://document/") >= 0)
+            d.closeActiveTab()
+            d.activateGroup(paperGroup); d.closeActiveTab()
+        }
         // Visible items whose right edge passes the panel (in panel coordinates).
         function overflowing(item, panel, list) {
             if (!item.visible || item.opacity === 0) return list

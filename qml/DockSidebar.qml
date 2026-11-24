@@ -11,6 +11,8 @@ Rectangle {
     readonly property string activePanel: panels.length ? panels[0] : ""
     property url folder
     property var reader: null
+    // The paper Symbols show (the PDF last in front), for the Document panel.
+    property url symbolsPaper: ""
     property var aiController: null
     property int navigationMode: 0
     signal navigationModeChosen(int mode)
@@ -69,6 +71,7 @@ Rectangle {
         id: navigation
         PdfNavigationPanel {
             reader: root.reader
+            paper: root.symbolsPaper
             mode: root.navigationMode
             onModeChosen: function(mode) { root.navigationModeChosen(mode) }
             onLinkActivated: function(link) { root.linkActivated(link) }

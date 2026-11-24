@@ -16,6 +16,16 @@ Item {
     property bool threadsOpen: false
     // In a chat tab: bound to its conversation, so no Threads toggle or New chat.
     property bool inTab: false
+    // Typing in it, clicking or scrolling it makes this chat the one a paper's Ask AI attaches to (the last used).
+    PointHandler { target: null; onActiveChanged: if (active && root.c) root.c.markUsed() }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            let item = root.Window.window ? root.Window.window.activeFocusItem : null
+            while (item && item !== root) item = item.parent
+            if (item === root && root.c) root.c.markUsed()
+        }
+    }
     signal threadsToggled()
     signal linkActivated(string link)
     signal settingsRequested()
@@ -29,11 +39,15 @@ Item {
         target: root.c
         function onFocusRequested() { root.focusQuestion() }
         function onDraftRequested(text) { question.text = text; question.cursorPosition = text.length }
+        function onDraftLeaving() { if (question.activeFocus) Qt.inputMethod.commit() }
     }
+    // A chat tab closing or put behind another: a syllable still being composed stays with its question.
     // Opened to ask about something just attached (or a new thread): the question box is ready. Not on a touch
     // screen, where it would raise the keyboard each time the panel comes back (an iPad turned upright); asking
     // still focuses it (focusRequested).
+    // A panel made again (its tab or dock back) shows the question its conversation had typed.
     Component.onCompleted: {
+        if (c && c.draft.length && question.text !== c.draft) { question.text = c.draft; question.cursorPosition = c.draft.length }
         if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
         acceptTabs()
     }
@@ -50,7 +64,12 @@ Item {
     }
     onCChanged: acceptTabs()
     onInTabChanged: acceptTabs()
-    Component.onDestruction: if (tabArea) tabArea.removeDropHandler(root)
+    // A chat tab closing or put behind another: a syllable still being composed stays with its question (x-or-b's
+    // 82971a8); a dock panel going leaves the document area's drop handlers.
+    Component.onDestruction: {
+        if (question.activeFocus) Qt.inputMethod.commit()
+        if (tabArea) tabArea.removeDropHandler(root)
+    }
     function claimDrop(id, x, y) {
         if (!visible || inTab || !tabArea) return null
         const p = root.mapFromItem(null, x, y)
@@ -438,6 +457,12 @@ Item {
                         spacing: 3
                         RowLayout {
                             spacing: 6
+                            // How it shows on the paper (x-or-b's b7cdd67): a comment, a margin label or a figure region.
+                            Icon {
+                                visible: markRow.modelData.kind !== undefined && markRow.modelData.kind !== "highlight"
+                                name: ({comment: "comment", text: "text", region: "area"})[markRow.modelData.kind] || "highlight"
+                                size: Theme.fontCaption; color: Theme.icon
+                            }
                             Label {
                                 text: ({claim: qsTr("Claim"), term: qsTr("Term"), method: qsTr("Method"), result: qsTr("Result")})[markRow.modelData.type] || qsTr("Mark")
                                 font.pixelSize: Theme.fontCaption; font.weight: Font.DemiBold
@@ -448,7 +473,7 @@ Item {
                         Label {
                             objectName: "aiMarkQuote-" + markRow.index
                             Layout.fillWidth: true
-                            text: "\u201c" + markRow.modelData.quote + "\u201d"
+                            text: markRow.modelData.kind === "region" ? markRow.modelData.figure : "\u201c" + markRow.modelData.quote + "\u201d"
                             textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                             font.pixelSize: Theme.fontSmall; font.italic: true; color: Theme.textSecondary
                             lineHeight: 1.15
@@ -674,7 +699,8 @@ Item {
             IconButton {
                 objectName: "aiSaveChat"
                 visible: !!root.c && root.c.threadId.length > 0 && root.c.messages.length > 1
-                icon.name: "note"; description: qsTr("Save chat as note")
+                // Saving is exporting into a note: not the pen-in-a-square that chat apps use for a new chat.
+                icon.name: "export"; description: qsTr("Save chat as note")
                 onClicked: root.c.saveChatAsNote()
             }
             IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: qsTr("New chat"); onClicked: { root.c.newThread(); root.focusQuestion() } }
@@ -717,15 +743,19 @@ Item {
             ScrollBar.vertical: ScrollBar { objectName: "aiConversationScrollBar" }
             // The turns, each as its JSON. reload() keeps the turns that did not change, so a question or an answer
             // adds only its own turn and nothing else is laid out again. The view stays where it was (at the end
-            // while following); another conversation opens at its end.
+            // while following); another conversation opens where it was last read in any view, else at its end.
             model: ListModel { id: turns }
             property var shownTurns: []
             property string shownThread: ""
             function reload() {
                 const c = root.c
                 const other = !c || c.threadId !== shownThread || (count > 0 && c.messages.length === 0)
-                const wasFollowing = following || other, y = contentY
                 const list = (c ? c.messages : []).map(function(message) { return JSON.stringify(message) })
+                const place = other && c ? c.placeOf(c.threadId) : null
+                const back = !!place && !place.end && place.index < list.length
+                const wasFollowing = (following || other) && !back, y = contentY
+                // Not drawn to the end while the turns change (onCountChanged).
+                if (back) following = false
                 let same = 0
                 if (!other) while (same < list.length && same < shownTurns.length && list[same] === shownTurns[same]) ++same
                 settling = true
@@ -735,13 +765,29 @@ Item {
                 shownTurns = list
                 shownThread = c ? c.threadId : ""
                 forceLayout()
+                pendingPlace = back ? place : null
                 if (wasFollowing) positionViewAtEnd()
+                else if (back) toPlace()
                 else contentY = Math.max(originY, Math.min(y, contentHeight + originY - height))
                 settling = false
                 following = wasFollowing
                 if (wasFollowing) Qt.callLater(toEnd)
                 if (!laidOut && !resized.running) layOut.restart()
             }
+            // Where the conversation was read, gone back to again once the view has its width and the turns are laid
+            // out (a view just made wraps its turns more than once); the reader scrolling it first lets it go.
+            property var pendingPlace: null
+            function toPlace() {
+                const place = pendingPlace
+                if (!place || place.index >= count) return
+                const wasSettling = settling
+                settling = true
+                positionViewAtIndex(place.index, ListView.Beginning)
+                const top = itemAtIndex(place.index)
+                if (top) contentY = Math.max(originY, Math.min(top.y + place.offset, contentHeight + originY - height))
+                settling = wasSettling
+            }
+            onMovementStarted: pendingPlace = null
             // A narrower or wider chat wraps every turn again: while it changes only those on screen, and the
             // others once it has stopped. The turns follow turnWidth, set here after the others are let go.
             property real turnWidth: 0
@@ -771,6 +817,7 @@ Item {
                     while (Date.now() - started < 8) {
                         if (view.count === 0 || (view.itemAtIndex(0) && view.itemAtIndex(view.count - 1))) {
                             view.displayMarginBeginning = 1000000; view.displayMarginEnd = 1000000
+                            if (view.pendingPlace) { view.forceLayout(); view.toPlace(); view.pendingPlace = null }
                             view.laidOut = true
                             stop()
                             return
@@ -784,8 +831,20 @@ Item {
             Component.onCompleted: { turnWidth = width; reload() }
             property bool following: true
             property bool settling: false
-            readonly property bool nearEnd: contentHeight <= height || contentY + height >= contentHeight + originY - 24
+            // Worked out when asked: in onContentYChanged the binding below may not have caught up yet.
+            function atEnd() { return contentHeight <= height || contentY + height >= contentHeight + originY - 24 }
+            readonly property bool nearEnd: atEnd()
             function toEnd() { following = true; settling = true; positionViewAtEnd(); settling = false }
+            // Where it is read, kept for its conversation whenever it moves (AiController.keepPlace): the turn at the top
+            // and how far into it, or its end while following.
+            function keepPlace() {
+                if (!root.c || !shownThread.length || shownThread !== root.c.threadId || pendingPlace) return
+                if (following || !count || atEnd()) { root.c.keepPlace(shownThread, {end: true}); return }
+                let index = indexAt(1, contentY)
+                if (index < 0) index = indexAt(1, contentY + spacing + 1)
+                const top = index >= 0 ? itemAtIndex(index) : null
+                root.c.keepPlace(shownThread, top ? {index: index, offset: contentY - top.y} : null)
+            }
             function follow() { if (following) Qt.callLater(toEnd) }
             // The question an answer replies to: the nearest user turn above it.
             function toQuestion(index) {
@@ -797,8 +856,10 @@ Item {
                 positionViewAtIndex(at, ListView.Beginning)
                 settling = false
                 following = false
+                keepPlace()
             }
-            onContentYChanged: if (!settling) following = nearEnd
+            onContentYChanged: if (!settling) { following = atEnd(); keepPlace() }
+            onFollowingChanged: if (following) keepPlace()
             onCountChanged: follow()
             // The turns' column: in a wide chat, about 48 characters of answer wide and centred (Settings ›
             // AI › Answer text); the view itself stays full width, so it scrolls anywhere.
@@ -912,7 +973,7 @@ Item {
                             id: saveNoteButton
                             objectName: "aiSaveNote-" + message.index
                             visible: parent.written
-                            icon.name: "note"; description: qsTr("Save as note"); glyphSize: Theme.fontBody
+                            icon.name: "export"; description: qsTr("Save as note"); glyphSize: Theme.fontBody
                             onClicked: {
                                 const notes = root.c.paperNotes()
                                 if (!notes.length) { root.c.saveAsNote(message.index); return }
@@ -1216,6 +1277,8 @@ Item {
                     rightPadding: composer.tall ? 28 : 8
                     // Typing with nothing open starts a chat about the paper in the reader (its chip shows).
                     onActiveFocusChanged: if (activeFocus && root.c) root.c.ensureConversation()
+                    // The conversation keeps what is typed (AiController.draft): another one opened shows its own.
+                    onTextChanged: if (root.c) root.c.draft = text
                     // Return sends (while an answer is coming, it waits to go next), Shift+Return adds a line; pasting
                     // an image attaches it.
                     Keys.onPressed: function(event) {

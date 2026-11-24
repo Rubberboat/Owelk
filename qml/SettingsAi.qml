@@ -73,6 +73,20 @@ ColumnLayout {
                 onActivated: function(index) { researchStore.setSetting("ai.explainLevel", index === 1 ? "brief" : "easy") }
             }
         }
+        // Reading Guide: about one mark a page with explaining comments, or a few marks with short ones (AiContext;
+        // x-or-b's b7cdd67).
+        SettingsRow {
+            objectName: "settingsRow-readingGuide"
+            label: "Reading guide"
+            detail: "How many marks it proposes for a paper, and how much their comments explain"
+            ComboBox {
+                objectName: "aiGuideModeBox"
+                Layout.preferredWidth: 200
+                model: ["Detailed, about one a page", "Concise, the essentials"]
+                currentIndex: researchStore.setting("ai.guideMode", "detailed") === "concise" ? 1 : 0
+                onActivated: function(index) { researchStore.setSetting("ai.guideMode", index === 1 ? "concise" : "detailed") }
+            }
+        }
         SettingsRow {
             label: "Instructions"
             detail: "Added to every question, for example: \"Put English terms in brackets\" or \"I know Kalman filters\""

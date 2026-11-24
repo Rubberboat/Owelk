@@ -459,11 +459,26 @@ Flickable {
     }
     // The conversation (AI panel or chat tab) that asked a paper for a region (AiController.captureRegion).
     property var capturingFor: null
+    // The AI panel's conversation (Main) and whether the panel shows, to weigh it against the chat tabs.
+    property var panelChat: null
+    property bool panelChatShown: false
     // What a paper sends to the AI. A region goes back to the conversation that asked for it; anything else the
     // paper attaches (a selection, a figure) goes to a chat tab beside it; the rest, and without such a tab, to
     // the AI panel.
     function readerAsked(spec, reader) {
         if (spec.captured && capturingFor) { const asker = capturingFor; capturingFor = null; asker.begin(spec); return }
+        // With several chats showing, the one used last (typed in, clicked) takes it: a chat tab in front of a strip,
+        // or the AI panel.
+        if (spec.attach) {
+            let last = null, at = 0
+            for (let i = 0; i < groups.count; ++i) {
+                const view = groups.itemAt(i)
+                if (view && view.isAi && view.aiTab && view.aiTab.controller.usedAt > at) { at = view.aiTab.controller.usedAt; last = view.aiTab }
+            }
+            if (panelChat && panelChatShown && panelChat.usedAt > at) { aiRequested(spec); return }
+            if (last) { activateGroup(last.groupId); last.controller.begin(spec); return }
+        }
+        // None used yet: a chat tab beside the paper, else the AI panel.
         const tab = spec.attach ? chatBeside(reader) : null
         if (tab) { activateGroup(tab.groupId); tab.controller.begin(spec); return }
         aiRequested(spec)
@@ -530,8 +545,9 @@ Flickable {
         if (match && match[1] === "document" && page) {
             const found = researchStore.linkTarget("document", match[2])
             if (found.source) {
-                // The paper in front moves there and keeps the spot it left (Back returns to it).
-                if (currentReader && currentReader.pdfReady && researchStore.sameSource(currentReader.source, found.source))
+                // The paper in front moves there and keeps the spot it left (Back returns to it); one behind a chat
+                // in its strip comes to the front.
+                if (currentReader && currentReader.isActive && currentReader.pdfReady && researchStore.sameSource(currentReader.source, found.source))
                     currentReader.jumpToPage(Number(page[1]) - 1, 0)
                 else
                     openAtPage(found.source, Number(page[1]) - 1)
