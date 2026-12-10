@@ -1,5 +1,29 @@
 # 기획서 대비 구현 현황
 
+## 추가·수정 (2026-12-10): 원본의 안전 수정, Show in Finder, 파일과 함께 삭제, 앱 아이콘, 라이선스
+
+**이 묶음은 Qt가 없는 환경에서 작성되어 빌드와 테스트를 한 번도 돌리지 못했습니다.** QML은 qmllint로 문법만 확인했습니다. `cmake --build build --parallel 6`과 `ctest --test-dir build --output-on-failure`가 통과하기 전에는 실사용 데이터로 쓰지 마세요.
+
+원본(x-or-b/Owelk)에서 가져온 안전 수정:
+
+- 주석 포함 PDF 사본이 원본을 비울 수 없음(e1f5485, 82e8d5f): 저장 위치가 원본과 같은 파일이면(경로가 달라도 하드 링크·심볼릭 링크로 같은 파일이면) 거절. 메모리에 먼저 쓰고 한 번에 바꿔 쓰므로 중간에 실패해도 반쪽 파일이 남지 않음.
+- 동기화 폴더에서 온 이름이 Owelk 폴더 밖을 건드리지 못함(826cb93).
+- 두 번째 실행이 첫 번째가 바쁠 때 같은 데이터로 또 뜨지 않음(815b942): 15초까지 기다렸다가 전달, 그래도 안 되면 종료.
+- AI 답변과 노트가 웹에서 그림을 불러오지 않음(562b536): 외부 `<img>`는 대체 글자로 바꿈. Compare Papers 결과 창도 같은 길을 거침(이 포크에서 추가).
+- Owelk가 만드는 파일 이름을 Windows도 받음(7e7db99): 사본·다운로드·동기화로 온 논문·내보내기.
+- Delete for good이 그사이 복원된 논문·채팅을 지우지 않음(355d066).
+- 논문을 완전히 지우면 같은 PDF의 숨은 항목도 함께 지워 다시 추가했을 때 옛 상태가 돌아오지 않음(21f014a).
+- 논문을 완전히 지우면 동기화 폴더의 PDF도 정리(cfd8d5f, docs/SYNC.md).
+
+이 포크에서 새로 만든 것:
+
+- Show in Finder(Windows·Linux는 Show in Folder): 폴더만 여는 대신 파일을 선택한 채로 엶. 논문 우클릭 메뉴에 있어 Library·Home·Files 패널·검색에서 모두 쓰임. Word·한글 문서는 Show Original Document로 원래 문서를 보여 줌. Paper Details의 파일 이름 옆에도 버튼(파일이 없으면 Locate…). 탭 메뉴와 Files 패널도 파일을 선택함. 파일이 없으면 폴더를 열고 메시지로 알림.
+- Delete Paper and Its File…(여러 편은 Delete Papers and Their Files…): 논문은 Owelk Trash로, PDF는 원래 폴더에서 시스템 휴지통으로. 실행 전에 파일 수와 폴더를 보여 주고 확인받음. 바로 지우지 않고 항상 시스템 휴지통으로 보냄. Word·한글 문서에서 만든 PDF와 그 원래 문서는 건드리지 않음. 기존 Delete Paper·Delete 키·Delete for good·Empty Trash는 그대로. 파일 없이 복원한 논문은 어디서 찾을지 메시지로 알림.
+- 앱을 껐을 때 Finder·Dock에서 폴더 모양으로 보이던 문제: 설치 스크립트가 그림이 빠진 `Icon\r`을 복사하던 것이 원인. 스크립트가 그 파일을 건너뛰고 망가진 것은 지우며, 앱도 시작할 때 스스로 고침.
+- LICENSE(MIT): 원본의 `Copyright (c) 2026 장태규`를 그대로 두고 그 아래에 `Copyright (c) 2026 김주현` 추가. README에 출처와 라이선스 안내.
+
+테스트(작성만 함, 실행 못 함): fileNamesWorkOnEverySystem, anAppIconWithoutItsPictureIsCleared(macOS), showInFolderSelectsTheFile, aPaperCanBeDeletedWithItsFile, deleteForGoodLeavesARestoredPaperAlone, deletingForGoodStartsThePdfAfresh, syncTakesADeletedPapersPdfOutOfTheFolder, 원본의 테스트들(syncKeepsFileNamesFromTheFolderInPlace 등), tst_workspace의 메뉴 순서.
+
 ## 수정 (2026-11-05): 사진 다듬기·누끼, 페이지 속 배경, 제목 줄 더블클릭
 
 - 사진 다듬기: 투명 배경 그림은 그려진 부분만 남기고 빈 가장자리를 잘라 펫이 창 바닥에 바로 섬(원본 x-or-b/Owelk의 keptPicture 방식). 움직이는 GIF는 파일을 그대로 두고 프레임들이 그리는 부분만 보여 줌. 한 번 다듬은 투명 그림을 다시 쓸 때(프로필을 배경으로 등)도 투명 그림으로 알아봄.

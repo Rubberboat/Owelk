@@ -2,6 +2,13 @@
 
 구현 이력은 git 로그와 [STATUS.md](STATUS.md)를 참고하세요. 아래는 남은 작업만 적습니다. 가볍고 빠름을 먼저 지키고, 실사용 불편을 기획서 순서보다 먼저 처리합니다.
 
+## 0. 2026-12-10 묶음: 먼저 빌드와 테스트
+
+- 이 묶음(커밋 13개, docs/STATUS.md 맨 위)은 빌드·테스트 없이 작성됨. `cmake --build build --parallel 6`, `ctest --test-dir build --output-on-failure`를 돌리고 컴파일 오류나 실패한 테스트를 고친 뒤에 사용.
+- 특히 확인할 것: syncTakesADeletedPapersPdfOutOfTheFolder(공유 폴더의 파일을 지우는 코드), deletingForGoodStartsThePdfAfresh, aPaperCanBeDeletedWithItsFile.
+- 실제 데스크톱에서 확인: Show in Finder가 파일을 선택하는지(macOS Finder, Windows 탐색기, Linux 파일 관리자), Delete Paper and Its File… 뒤 파일이 시스템 휴지통에 있는지, `tools/install-local.sh` 설치 뒤 앱을 끈 상태에서 Dock·Finder 아이콘.
+- 원본의 a420450(옛 파일 이름이 다른 PDF를 가로채지 않음, 완전 삭제 시 재연결 기록 정리)은 아직 가져오지 않음: 21f014a의 `forgetRelinksTo`가 여기 없음.
+
 ## 1. 실사용 확인 (사용자)
 
 - Word·한글 열기: LibreOffice를 설치(`brew install --cask libreoffice`)한 뒤 실제 .docx·.hwp·.hwpx를 끌어다 놓아 모양(표·글꼴·그림)을 확인. 안 맞는 부분을 알려 주면 변환 설정을 고침. 기존 글자 고치기·양식 채우기·쪽 관리는 아직 없음.

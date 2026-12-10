@@ -39,6 +39,17 @@ Commits not listed below are undecided.
 | 17a0254 (without the pet) | three lines | feat: a paper marked as read offers three lines about it (Write Note, Draft with AI) |
 | 07ddd9e | readable answers | feat: readable AI answers (size, line spacing, a centred column in wide chat tabs, native glyphs), set in Settings › AI › Answer text; without its Back-to-the-question fix and translations |
 | a7ffbd0, 5828fca | AI chat tabs | feat: an AI chat opens in a tab of its own (Open in New Tab); the chat's own controller, without upstream's shared AiRuns, so the panel closes when a chat opens in a tab |
+| e1f5485, 82e8d5f | 2026-12-10 batch | fix: an annotated PDF copy can never empty the original (FileFingerprint::sameFile, QSaveFile) |
+| 826cb93 | 2026-12-10 batch | fix: names from the sync folder can no longer reach files outside Owelk's folders |
+| 815b942 | 2026-12-10 batch | fix: a second launch never starts another Owelk on the same data while the first is busy |
+| 562b536 | 2026-12-10 batch | fix: AI answers and notes never fetch pictures from the web (here also the Compare Papers result) |
+| 7e7db99 | 2026-12-10 batch | fix: file names Owelk makes are ones Windows accepts too (src/FileNames.h; in uniqueFile, downloadTarget, localPaperPath, safeName) |
+| 4b471e0 | 2026-12-10 batch | docs: the MIT license; the original notice kept and this fork's added below it |
+| cfd8d5f | 2026-12-10 batch | feat: a paper deleted for good takes its PDF out of the sync folder (sync_gone; a chat's attachment counts as using the PDF) |
+| 355d066 | 2026-12-10 batch | fix: Delete for good leaves alone a paper or chat restored in the meantime (taken as the ground for 21f014a) |
+| 21f014a | 2026-12-10 batch | feat: deleting a paper for good clears the PDF's hidden copies (with the later chat_only condition; without forgetRelinksTo) |
+
+The 2026-12-10 batch (the nine rows above) was written without a build: not compiled, tests not run.
 
 ## Skipped
 
@@ -58,3 +69,6 @@ Commits not listed below are undecided.
 | Here | What |
 |---|---|
 | (this commit) | A chat tab dragged back onto the AI panel opens there and the tab closes (AiPanel.claimDrop/dropTab); upstream only drags chats out of the panel. |
+| 2026-12-10 batch | Show in Finder selects the paper's file, from the paper menu, Paper Details, the tab menu and the Files panel (src/ui/FileReveal); upstream has no such entry. |
+| 2026-12-10 batch | Delete Paper and Its File…: the paper to Owelk's Trash and its PDF from its folder to the system Trash, after a question (deletePapersAndFiles, DeleteFilesDialog). |
+| 2026-12-10 batch | The app keeps its icon in Finder and the Dock after tools/install-local.sh (AppIcon::removeBrokenIcon; the script leaves "Icon\r" alone). |
