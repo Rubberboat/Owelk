@@ -106,13 +106,16 @@ void Theme::setAppIcon(const QString &id)
 }
 
 // The running app's icon (Dock, taskbar, title bars). In a macOS bundle the chosen icon is also set
-// on the app in Finder, and cleared again for the default; at startup only if it went missing.
+// on the app in Finder, and cleared again for the default; at startup only if it went missing or broke.
 void Theme::showAppIcon(bool finderToo)
 {
     if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
         QGuiApplication::setWindowIcon(QIcon(appIconPath(m_appIcon)));
     const auto bundle = AppIcon::bundlePath();
     if (bundle.isEmpty()) return;
+    // A custom icon that lost its picture (the app was copied without it) shows as a plain folder while Owelk is
+    // not running: clear it, so the app's own icon shows, or the chosen one is set again below.
+    AppIcon::removeBrokenIcon(bundle);
     if (finderToo || (m_appIcon != "paper" && !AppIcon::hasCustomIcon(bundle)))
         AppIcon::setBundleIcon(bundle, m_appIcon == "paper" ? QString() : appIconPath(m_appIcon));
 }

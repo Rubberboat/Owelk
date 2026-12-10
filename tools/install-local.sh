@@ -78,7 +78,15 @@ install_macos() {
     local before
     before="$(size_kb "$target")"
     mkdir -p "$(dirname "$target")"
-    rsync -a --delete "$BUILD/owelk.app/" "$target/"
+    # Finder keeps a chosen app icon in a file named "Icon\r" at the top of the app; its picture is in the file's
+    # resource fork, which this copy does not carry. So the installed one stays as it is and none comes from the
+    # build, and one left without its picture (it makes the app look like a plain folder) is cleared.
+    local custom="$target/Icon"$'\r'
+    rsync -a --delete --exclude=$'/Icon\r' "$BUILD/owelk.app/" "$target/"
+    if [ ! -s "$custom/..namedfork/rsrc" ]; then
+        rm -f "$custom"
+        xattr -d com.apple.FinderInfo "$target" 2>/dev/null || true
+    fi
     touch "$target"
     # Finder's Open With and the Dock pick up the new copy (and its icon).
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" || true

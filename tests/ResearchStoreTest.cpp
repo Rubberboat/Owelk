@@ -8,6 +8,7 @@
 #include "FileNames.h"
 #include "CitationStyle.h"
 #include "AppInstance.h"
+#include "AppIcon.h"
 #include <QFileOpenEvent>
 #include "SelectionGeometry.h"
 #include "PdfFixture.h"
@@ -36,6 +37,9 @@
 #include <QTimeZone>
 #include <QUuid>
 #include <QtTest>
+#ifdef Q_OS_MACOS
+#include <sys/xattr.h>
+#endif
 
 class ResearchStoreTest : public QObject {
     Q_OBJECT
@@ -2497,6 +2501,42 @@ private slots:
         store.nameDownloadedPdf(other);
         QTRY_COMPARE_WITH_TIMEOUT(named.size(), 3, 10000);
         QCOMPARE(named.last().at(1).toUrl(), other);
+    }
+    void anAppIconWithoutItsPictureIsCleared()
+    {
+#ifdef Q_OS_MACOS
+        // A copy made without resource forks leaves an empty "Icon\r" and the folder's custom-icon flag: Finder
+        // then draws the app as a plain folder while it is not running.
+        QTemporaryDir directory;
+        const auto bundle = directory.filePath("Owelk.app");
+        QVERIFY(QDir().mkpath(bundle));
+        const auto folder = QFile::encodeName(bundle);
+        const auto file = QFile::encodeName(bundle + "/Icon\r");
+        const auto leaveAnEmptyIcon = [&] {
+            QFile icon(bundle + "/Icon\r");
+            if (!icon.open(QIODevice::WriteOnly)) return false;
+            icon.close();
+            char info[32] = {};
+            info[8] = 0x04;
+            return setxattr(folder.constData(), "com.apple.FinderInfo", info, sizeof info, 0, 0) == 0;
+        };
+        QVERIFY(!AppIcon::hasCustomIcon(bundle));
+        QVERIFY(!AppIcon::removeBrokenIcon(bundle)); // Nothing to clear.
+        QVERIFY(leaveAnEmptyIcon());
+        QVERIFY(!AppIcon::hasCustomIcon(bundle)); // Not an icon Finder can draw.
+        QVERIFY(AppIcon::removeBrokenIcon(bundle));
+        QVERIFY(!QFileInfo::exists(bundle + "/Icon\r"));
+        QVERIFY(getxattr(folder.constData(), "com.apple.FinderInfo", nullptr, 0, 0, 0) <= 0);
+        // An icon that still has its picture is left alone.
+        QVERIFY(leaveAnEmptyIcon());
+        QCOMPARE(setxattr(file.constData(), "com.apple.ResourceFork", "icns", 4, 0, 0), 0);
+        QVERIFY(AppIcon::hasCustomIcon(bundle));
+        QVERIFY(!AppIcon::removeBrokenIcon(bundle));
+        QVERIFY(QFileInfo::exists(bundle + "/Icon\r"));
+        QVERIFY(getxattr(folder.constData(), "com.apple.FinderInfo", nullptr, 0, 0, 0) == 32);
+#else
+        QSKIP("Finder icons are a macOS matter.");
+#endif
     }
     void fileNamesWorkOnEverySystem()
     {
