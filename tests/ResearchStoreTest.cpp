@@ -2949,6 +2949,62 @@ private slots:
         QCOMPARE(store.trashCount(), 0);
         QVERIFY(QFileInfo::exists(b.toLocalFile()));
     }
+    void aPaperCanBeDeletedWithItsFile()
+    {
+        QTemporaryDir directory;
+        const auto a = QUrl::fromLocalFile(directory.filePath("a.pdf")),
+                   b = QUrl::fromLocalFile(directory.filePath("b.pdf")),
+                   c = QUrl::fromLocalFile(directory.filePath("c.pdf"));
+        writeFixture(a.toLocalFile(), "Paper A");
+        writeFixture(b.toLocalFile(), "Paper B");
+        writeFixture(c.toLocalFile(), "Paper C");
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QVERIFY(store.setSetting("library.keepPdfs", "0")); // The papers are read from the folder they are in.
+        QCOMPARE(store.addDocuments({a, b, c}, QString()), 3);
+        // Files sent to the system Trash land in a folder here instead.
+        const auto bin = directory.filePath("system trash");
+        QVERIFY(QDir().mkpath(bin));
+        ResearchStore::setFileTrash(
+            [bin](const QString &path) { return QFile::rename(path, bin + "/" + QFileInfo(path).fileName()); });
+        const auto putBack = qScopeGuard([] { ResearchStore::setFileTrash({}); });
+        // The question before it says how many files there are and where.
+        const auto plan = store.filesOfPapers({a, b});
+        QCOMPARE(plan["papers"].toInt(), 2);
+        QCOMPARE(plan["files"].toInt(), 2);
+        QCOMPARE(plan["outside"].toInt(), 2);
+        QCOMPARE(plan["missing"].toInt(), 0);
+        QCOMPARE(plan["folders"].toStringList(),
+            QStringList{QDir::toNativeSeparators(QFileInfo(a.toLocalFile()).absolutePath())});
+        // Deleting a paper alone never touches its file.
+        QCOMPARE(store.deletePapers({c}), 1);
+        QVERIFY(QFileInfo::exists(c.toLocalFile()));
+        // With its file: the paper waits in Owelk's Trash and the PDF leaves its folder for the system Trash.
+        QSignalSpy messages(&store, &ResearchStore::message);
+        QCOMPARE(store.deletePapersAndFiles({a}), 1);
+        QVERIFY(!QFileInfo::exists(a.toLocalFile()));
+        QVERIFY(QFileInfo::exists(bin + "/a.pdf"));
+        QVERIFY(QFileInfo::exists(b.toLocalFile())); // Only the chosen paper's file.
+        QCOMPARE(store.trashCount(), 2);
+        QVERIFY(messages.last()[0].toString().contains("system Trash"));
+        // A paper already in the Trash is not deleted again, and its file stays.
+        QCOMPARE(store.deletePapersAndFiles({c}), 0);
+        QVERIFY(QFileInfo::exists(c.toLocalFile()));
+        // Restored without its file: a message says where to look. With the file back the paper has it again.
+        messages.clear();
+        QCOMPARE(store.restorePapers({a}), 1);
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages.last()[0].toString().contains("system Trash"));
+        QVERIFY(!store.paperFileExists(a));
+        QVERIFY(QFile::rename(bin + "/a.pdf", a.toLocalFile()));
+        QVERIFY(store.paperFileExists(a));
+        // A file that cannot be moved stays where it is, and the message says so.
+        ResearchStore::setFileTrash([](const QString &) { return false; });
+        QCOMPARE(store.deletePapersAndFiles({b}), 1);
+        QVERIFY(QFileInfo::exists(b.toLocalFile()));
+        QVERIFY(messages.last()[0].toString().contains("could not be moved"));
+    }
     void showInFolderSelectsTheFile()
     {
         QTemporaryDir directory;

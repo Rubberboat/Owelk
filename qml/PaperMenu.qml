@@ -120,7 +120,18 @@ Item {
             palette.windowText: Theme.danger
             onTriggered: { const source = root.paper.url; Qt.callLater(function() { researchStore.deletePapers([source]) }) }
         }
+        // The paper to Owelk's Trash and its PDF from its folder to the system Trash, after a question that says
+        // which file and where.
+        MenuItem {
+            objectName: "deletePaperAndFileOption"
+            visible: menu.local; height: visible ? implicitHeight : 0
+            text: "Delete Paper and Its File\u2026"
+            palette.windowText: Theme.danger
+            onTriggered: { removeFile.active = true; removeFile.item.begin([root.paper.url]) }
+        }
     }
+    readonly property var deleteFilesDialog: removeFile.item
+    Loader { id: removeFile; active: false; sourceComponent: DeleteFilesDialog {} }
     Loader { id: details; active: false; sourceComponent: PaperDetailsDialog {} }
     Loader {
         id: tags

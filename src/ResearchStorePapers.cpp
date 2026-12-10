@@ -588,9 +588,100 @@ int ResearchStore::deletePapers(const QVariantList &sources)
     return int(deleted.size());
 }
 
+namespace {
+std::function<bool(const QString &)> &fileTrash()
+{
+    static std::function<bool(const QString &)> trash;
+    return trash;
+}
+
+// The PDF that deleting a paper "and its file" takes from its folder: a local file that is there, and not one
+// Owelk made in its own data folder (the PDF of a converted Word or Hangul document, whose original stays).
+QString removableFile(const QUrl &url, const QString &data, const QString &papers)
+{
+    if (!url.isLocalFile()) return {};
+    const QFileInfo info(url.toLocalFile());
+    if (!info.isFile()) return {};
+    const auto path = info.absoluteFilePath();
+    return path.startsWith(data + "/") && !path.startsWith(papers + "/") ? QString() : path;
+}
+}
+
+void ResearchStore::setFileTrash(std::function<bool(const QString &path)> trash)
+{
+    fileTrash() = std::move(trash);
+}
+
+QVariantMap ResearchStore::filesOfPapers(const QVariantList &sources) const
+{
+    int papers = 0, inOwelk = 0, outside = 0, missing = 0;
+    QStringList folders;
+    for (const auto &value : sources) {
+        const auto url = value.toUrl();
+        if (findDocument(url).isEmpty()) continue;
+        ++papers;
+        const auto path = removableFile(resolvedSource(url), m_directory, m_papers);
+        if (path.isEmpty()) {
+            ++missing;
+            continue;
+        }
+        const auto folder = QFileInfo(path).absolutePath();
+        ++(folder == m_papers ? inOwelk : outside);
+        const auto shown = QDir::toNativeSeparators(folder);
+        if (!folders.contains(shown)) folders << shown;
+    }
+    if (folders.size() > 3) {
+        folders.resize(3);
+        folders << QStringLiteral("\u2026");
+    }
+    return {{"papers", papers}, {"files", inOwelk + outside}, {"inOwelk", inOwelk}, {"outside", outside},
+        {"missing", missing}, {"folders", folders}};
+}
+
+int ResearchStore::deletePapersAndFiles(const QVariantList &sources)
+{
+    // Which files, decided before anything changes: only of papers that are in the Library now.
+    struct File {
+        QString document, path;
+    };
+    QList<File> files;
+    const auto trashed = [this](const QString &document) {
+        QSqlQuery query(m_database);
+        query.prepare("SELECT 1 FROM documents WHERE id=? AND trashed_at IS NOT NULL");
+        query.addBindValue(document);
+        return query.exec() && query.next();
+    };
+    for (const auto &value : sources) {
+        const auto url = value.toUrl();
+        const auto document = findDocument(url);
+        if (document.isEmpty() || trashed(document)) continue;
+        const auto path = removableFile(resolvedSource(url), m_directory, m_papers);
+        if (!path.isEmpty()) files.append({document, path});
+    }
+    const int deleted = deletePapers(sources);
+    if (!deleted) return 0;
+    // A file goes only after its paper is in Owelk's Trash: at worst a file stays behind, never the other way.
+    int moved = 0, failed = 0;
+    for (const auto &file : std::as_const(files)) {
+        if (!trashed(file.document)) continue;
+        ++((fileTrash() ? fileTrash()(file.path) : QFile::moveToTrash(file.path)) ? moved : failed);
+    }
+    auto text = deleted == 1 ? QStringLiteral("Moved the paper to the Trash")
+                             : QString("Moved %1 papers to the Trash").arg(deleted);
+    if (moved)
+        text += moved == 1 ? QStringLiteral(", and its file to the system Trash")
+                           : QString(", and %1 files to the system Trash").arg(moved);
+    text += '.';
+    if (failed)
+        text += failed == 1 ? QStringLiteral(" 1 file could not be moved and stays in its folder.")
+                            : QString(" %1 files could not be moved and stay in their folders.").arg(failed);
+    emit message(text);
+    return deleted;
+}
+
 int ResearchStore::restorePapers(const QVariantList &sources)
 {
-    int restored = 0;
+    int restored = 0, withoutFile = 0;
     for (const auto &value : sources) {
         const auto document = findDocument(value.toUrl());
         QSqlQuery query(m_database);
@@ -599,8 +690,14 @@ int ResearchStore::restorePapers(const QVariantList &sources)
         if (document.isEmpty() || !query.exec() || query.numRowsAffected() != 1) continue;
         m_index->enqueue(resolvedSource(value.toUrl()));
         ++restored;
+        if (!paperFileExists(value.toUrl())) ++withoutFile;
     }
     if (restored) announceDocumentsChanged();
+    // Deleted with its file (deletePapersAndFiles), or the file went some other way: say where to look.
+    if (withoutFile)
+        emit message((withoutFile == 1 ? QStringLiteral("The restored paper's file is not in its folder.")
+                                       : QString("%1 restored papers have no file in their folders.").arg(withoutFile))
+            + QStringLiteral(" Take it back out of the system Trash, or use Locate Original PDF\u2026"));
     return restored;
 }
 

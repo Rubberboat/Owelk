@@ -401,6 +401,15 @@ Rectangle {
             objectName: "batchDeletePapers"; text: "Delete Papers"; palette.windowText: Theme.danger
             onTriggered: { const list = batchMenu.urls; root.setSelecting(false); Qt.callLater(function() { researchStore.deletePapers(list) }) }
         }
+        MenuItem {
+            objectName: "batchDeletePapersAndFiles"; text: "Delete Papers and Their Files\u2026"; palette.windowText: Theme.danger
+            onTriggered: { batchDeleteFiles.active = true; batchDeleteFiles.item.begin(batchMenu.urls) }
+        }
+    }
+    Loader {
+        id: batchDeleteFiles
+        active: false
+        sourceComponent: DeleteFilesDialog { onDeleted: root.setSelecting(false) }
     }
     // A whole folder: every PDF under it, optionally as a collection tree.
     Native.FolderDialog {

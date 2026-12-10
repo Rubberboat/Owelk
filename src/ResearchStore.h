@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <QObject>
 #include <QHash>
 #include <QRectF>
@@ -127,6 +128,17 @@ public:
     Q_INVOKABLE int deletePapers(const QVariantList &sources);
     Q_INVOKABLE int restorePapers(const QVariantList &sources);
     Q_INVOKABLE int purgePapers(const QVariantList &sources);
+    // "Delete Paper and Its File…": the papers go to Owelk's Trash as with deletePapers, and each one's PDF goes
+    // from its folder (Owelk's or any other) to the system Trash now, where it stays until that is emptied.
+    // Never a PDF Owelk made in its data folder from a Word or Hangul document: that document stays where it is.
+    // Answers how many papers were deleted.
+    Q_INVOKABLE int deletePapersAndFiles(const QVariantList &sources);
+    // What deletePapersAndFiles would move, for the question before it: {papers, files, inOwelk, outside,
+    // missing (papers with no file to move), folders (the files' folders in the platform's form, at most three
+    // and then "…")}.
+    Q_INVOKABLE QVariantMap filesOfPapers(const QVariantList &sources) const;
+    // Tests: where deletePapersAndFiles sends files instead of the system Trash (an empty function: the Trash).
+    static void setFileTrash(std::function<bool(const QString &path)> trash);
     // One Trash for papers, notes and AI conversations (ResearchStoreTrash.cpp), newest first. Rows:
     // {kind: paper|note|ai, id, title, detail, trashedAt, daysLeft (-1: kept), url (papers)}. Items are
     // rows (or {kind, id}). After trash.days (default 30; 0 keeps them) they are deleted for good.
