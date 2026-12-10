@@ -1,4 +1,5 @@
 #include "SearchText.h"
+#include "FileNames.h"
 #include "PdfAccess.h"
 #include "ResearchStore.h"
 #include "SemanticIndex.h"
@@ -1070,8 +1071,8 @@ QVariantMap ResearchStore::downloadTarget(const QString &suggestedName, bool pdf
     if (directory.isEmpty() || !QFileInfo(directory).isDir())
         directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (pdf && keepsPdfs() && QDir().mkpath(papersFolder())) directory = papersFolder();
-    // Keep only a plain file name; never let a server choose the folder.
-    auto name = QFileInfo(suggestedName).fileName().remove(QRegularExpression("[\\x00-\\x1f/\\\\:]")).trimmed();
+    // Keep only a plain file name (never let a server choose the folder) that every system accepts.
+    auto name = portableFileName(QFileInfo(suggestedName).fileName());
     if (name.isEmpty() || name.startsWith('.')) name = "download.pdf";
     const QFileInfo base(name);
     const auto stem = base.completeBaseName(), suffix = base.suffix().isEmpty() ? QString() : "." + base.suffix();

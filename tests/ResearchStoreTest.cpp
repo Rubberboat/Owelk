@@ -5,6 +5,7 @@
 #include "PaperIndex.h"
 #include "ReferenceFinder.h"
 #include "FileFingerprint.h"
+#include "FileNames.h"
 #include "CitationStyle.h"
 #include "AppInstance.h"
 #include <QFileOpenEvent>
@@ -2496,6 +2497,23 @@ private slots:
         store.nameDownloadedPdf(other);
         QTRY_COMPARE_WITH_TIMEOUT(named.size(), 3, 10000);
         QCOMPARE(named.last().at(1).toUrl(), other);
+    }
+    void fileNamesWorkOnEverySystem()
+    {
+        // A name from a Mac (or a server) becomes one Windows accepts too.
+        QCOMPARE(portableFileName("Is attention all you need?.pdf"), QString("Is attention all you need.pdf"));
+        QCOMPARE(portableFileName("A <b> \"quoted\" | piped*.pdf"), QString("A b quoted piped.pdf"));
+        QCOMPARE(portableFileName("CON.pdf"), QString("CON_.pdf"));
+        QCOMPARE(portableFileName("nul.tar.pdf"), QString("nul_.tar.pdf"));
+        QCOMPARE(portableFileName("Draft. .pdf"), QString("Draft.pdf"));
+        QCOMPARE(portableFileName("Console notes.pdf"), QString("Console notes.pdf"));
+        QVERIFY(portableFileName("???.pdf").isEmpty());
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QCOMPARE(QFileInfo(store.downloadTarget("Why?.pdf", true)["url"].toUrl().toLocalFile()).fileName(),
+            QString("Why.pdf"));
     }
     void keptPdfsAreCopiedIntoTheLibrary()
     {
