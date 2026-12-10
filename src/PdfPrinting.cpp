@@ -217,10 +217,7 @@ void start(const std::shared_ptr<PrintJob> &job)
 }
 bool overwritesOriginal(const QString &file, const QUrl &source)
 {
-    const QFileInfo output(file), original(source.toLocalFile());
-    return !file.isEmpty()
-        && (output.absoluteFilePath() == original.absoluteFilePath()
-            || (!output.canonicalFilePath().isEmpty() && output.canonicalFilePath() == original.canonicalFilePath()));
+    return !file.isEmpty() && FileFingerprint::sameFile(file, source.toLocalFile());
 }
 }
 
@@ -356,7 +353,7 @@ void ResearchStore::exportAnnotatedPdf(const QUrl &source, const QString &hash, 
         emit message("Open a local PDF and choose where to save the copy.");
         return;
     }
-    if (QFileInfo(target).absoluteFilePath() == QFileInfo(source.toLocalFile()).absoluteFilePath()) {
+    if (overwritesOriginal(target, source)) {
         emit message("Choose a different file name to keep the original PDF unchanged.");
         return;
     }
