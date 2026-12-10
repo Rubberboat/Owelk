@@ -3018,6 +3018,31 @@ private slots:
         QCOMPARE(store.trashCount(), 0);
         QVERIFY(QFileInfo::exists(b.toLocalFile()));
     }
+    void deleteForGoodLeavesARestoredPaperAlone()
+    {
+        QTemporaryDir directory;
+        const auto paper = QUrl::fromLocalFile(directory.filePath("paper.pdf"));
+        writeFixture(paper.toLocalFile(), "Restored Paper");
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QVERIFY(store.setSetting("library.keepPdfs", "0"));
+        QCOMPARE(store.addDocuments({paper}), 1);
+        QVERIFY(!markRegion(store, paper).isEmpty());
+        QCOMPARE(store.deletePapers({paper}), 1);
+        // The Trash's confirm dialog keeps the rows it showed; meanwhile the paper is opened, which restores it.
+        const auto rows = store.trash();
+        QCOMPARE(rows.size(), 1);
+        QVERIFY(store.rememberDocument(paper));
+        QCOMPARE(store.trashCount(), 0);
+        QCOMPARE(store.deleteForGood(rows), 0);
+        QCOMPARE(store.purgePapers({paper}), 0);
+        QCOMPARE(store.libraryDocuments().size(), 1);
+        WorkerConnection db(store.dataDirectory() + "/owelk.sqlite3", true);
+        QSqlQuery query(db.db);
+        QVERIFY(query.exec("SELECT count(*) FROM highlights") && query.next());
+        QCOMPARE(query.value(0).toInt(), 1);
+    }
     void aPaperCanBeDeletedWithItsFile()
     {
         QTemporaryDir directory;
