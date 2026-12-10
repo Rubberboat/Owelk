@@ -124,8 +124,10 @@ Dialog {
                 objectName: "compareResult"
                 readOnly: true
                 wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.MarkdownText
-                text: root.answer.length ? root.answer : "Asking " + (root.providerInfo.name || "AI") + "…"
+                // Through markdownHtml, like every other answer: a picture with a web address is never fetched.
+                textFormat: TextEdit.RichText
+                text: root.answer.length ? researchStore.markdownHtml(root.answer, Theme.accent, Theme.text, Theme.fontBody)
+                                         : "Asking " + (root.providerInfo.name || "AI") + "…"
                 selectByMouse: true
             }
         }
