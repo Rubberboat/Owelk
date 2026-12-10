@@ -5,7 +5,7 @@ import Owelk.Ui
 
 // The one right-click menu for a paper, wherever it is listed (Home, Files, Library, search).
 // One instance per view: rows call show(row). Dialogs are created only when used.
-// Order: open | details and organization | state | copy | file | remove (red, last).
+// Order: open | details and organization | state | copy and show | file | remove (red, last).
 Item {
     id: root
     property var paper: ({})
@@ -20,6 +20,16 @@ Item {
     Menu {
         id: menu
         objectName: "paperMenu"
+        // Found when the menu opens: whether the paper is a file on this computer (not a web page), and the
+        // document a converted PDF came from ("" for any other paper).
+        property bool local: false
+        property string origin: ""
+        onAboutToShow: {
+            const known = root.paper && root.paper.url !== undefined
+            const now = known ? researchStore.resolvedSource(root.paper.url) : ""
+            local = known && now.toString().startsWith("file:")
+            origin = local && typeof officeConverter !== "undefined" ? officeConverter.originalOf(researchStore.localPath(now)) : ""
+        }
         MenuItem { objectName: "paperOpenOption"; text: "Open"; onTriggered: root.openRequested(root.paper.url, root.paper.position) }
         MenuSeparator {}
         MenuItem { objectName: "paperDetailsOption"; text: "Paper Details…"; onTriggered: { details.active = true; details.item.begin(root.paper.url) } }
@@ -67,6 +77,20 @@ Item {
             MenuItem { objectName: "copyCitationApa"; text: "APA"; onTriggered: researchStore.copyCitations([root.paper.url.toString()], "apa") }
         }
         MenuItem { text: "Copy File Path"; onTriggered: researchStore.copyText(researchStore.localPath(root.paper.url)) }
+        // Finder (the file manager elsewhere) with the file selected; its folder when the file is gone.
+        MenuItem {
+            objectName: "showInFolderOption"
+            enabled: menu.local
+            text: Qt.platform.os === "osx" ? "Show in Finder" : "Show in Folder"
+            onTriggered: researchStore.showInFolder(root.paper.url)
+        }
+        // A Word or Hangul document read through the PDF Owelk made of it: the document itself.
+        MenuItem {
+            objectName: "showOriginalOption"
+            visible: menu.origin.length > 0; height: visible ? implicitHeight : 0
+            text: "Show Original Document"
+            onTriggered: researchStore.showInFolder(researchStore.fileUrl(menu.origin))
+        }
         MenuSeparator {}
         MenuItem {
             visible: root.paper.excluded !== undefined; height: visible ? implicitHeight : 0

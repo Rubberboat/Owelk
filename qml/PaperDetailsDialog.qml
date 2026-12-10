@@ -85,9 +85,26 @@ Dialog {
         columnSpacing: 10
         rowSpacing: 8
         Label { text: "File"; color: Theme.textTertiary }
-        Label {
-            Layout.fillWidth: true; text: root.details.fileName || ""; elide: Text.ElideMiddle
-            textFormat: Text.PlainText; color: Theme.textTertiary
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                Layout.fillWidth: true; text: root.details.fileName || ""; elide: Text.ElideMiddle
+                textFormat: Text.PlainText; color: Theme.textTertiary
+            }
+            // Where the file is: the file manager with it selected, or Locate when it is no longer there.
+            Button {
+                objectName: "detailsShowInFolder"
+                readonly property bool there: root.visible && researchStore.paperFileExists(root.source)
+                visible: root.visible && researchStore.resolvedSource(root.source).toString().startsWith("file:")
+                text: there ? (Qt.platform.os === "osx" ? "Show in Finder" : "Show in Folder") : "Locate\u2026"
+                onClicked: {
+                    if (there) { researchStore.showInFolder(root.source); return }
+                    const source = root.source
+                    root.close()
+                    researchStore.requestRelink(source)
+                }
+            }
         }
         Label { text: "Title"; color: Theme.text }
         TextField {

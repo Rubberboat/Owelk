@@ -470,7 +470,7 @@ Item {
         MenuItem { text: "Copy Path"; onTriggered: researchStore.copyText(fileMenu.path) }
         MenuItem {
             text: Qt.platform.os === "osx" ? "Show in Finder" : "Show in Folder"
-            onTriggered: Qt.openUrlExternally(fileMenu.row.directory ? fileMenu.row.url : researchStore.fileUrl(fileMenu.path.substring(0, fileMenu.path.lastIndexOf("/"))))
+            onTriggered: { if (fileMenu.row.directory) Qt.openUrlExternally(fileMenu.row.url); else researchStore.showInFolder(fileMenu.row.url) }
         }
     }
 }

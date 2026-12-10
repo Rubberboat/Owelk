@@ -508,7 +508,7 @@ Rectangle {
         MenuItem { visible: tabMenu.kind === "web"; height: visible ? implicitHeight : 0; text: "Open in Browser"; onTriggered: Qt.openUrlExternally(root.menuTabData.source) }
         MenuItem { visible: tabMenu.kind === "web"; height: visible ? implicitHeight : 0; text: "Copy Address"; onTriggered: researchStore.copyText(root.menuTabData.source) }
         MenuItem { visible: tabMenu.kind === "pdf"; height: visible ? implicitHeight : 0; text: "Copy File Path"; onTriggered: researchStore.copyText(tabMenu.path) }
-        MenuItem { visible: tabMenu.kind === "pdf"; height: visible ? implicitHeight : 0; text: Qt.platform.os === "osx" ? "Show in Finder" : "Show in Folder"; onTriggered: Qt.openUrlExternally(researchStore.fileUrl(tabMenu.path.substring(0, tabMenu.path.lastIndexOf("/")))) }
+        MenuItem { visible: tabMenu.kind === "pdf"; height: visible ? implicitHeight : 0; objectName: "tabShowInFolder"; text: Qt.platform.os === "osx" ? "Show in Finder" : "Show in Folder"; onTriggered: researchStore.showInFolder(root.menuTabData.source) }
         MenuItem { visible: tabMenu.kind === "note"; height: visible ? implicitHeight : 0; text: "Copy Markdown"; onTriggered: researchStore.copyText(researchStore.note(root.menuTabData.noteId).body || "") }
         MenuSeparator { visible: ["web", "pdf", "note"].indexOf(tabMenu.kind) >= 0; height: visible ? implicitHeight : 0 }
         MenuItem { text: "Duplicate to Right Split"; onTriggered: { root.controller.activateTab(root.menuTab); root.controller.duplicateSplit("right") } }

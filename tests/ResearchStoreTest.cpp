@@ -9,6 +9,7 @@
 #include "CitationStyle.h"
 #include "AppInstance.h"
 #include "AppIcon.h"
+#include "FileReveal.h"
 #include <QFileOpenEvent>
 #include "SelectionGeometry.h"
 #include "PdfFixture.h"
@@ -2947,6 +2948,40 @@ private slots:
         store.purgeExpired();
         QCOMPARE(store.trashCount(), 0);
         QVERIFY(QFileInfo::exists(b.toLocalFile()));
+    }
+    void showInFolderSelectsTheFile()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        // What would go to the file manager is collected here instead.
+        QList<FileReveal::Target> shown;
+        FileReveal::setOpener([&shown](const FileReveal::Target &target) { shown << target; });
+        const auto putBack = qScopeGuard([] { FileReveal::setOpener({}); });
+        const auto path = directory.filePath("Paper, with a comma.pdf");
+        writeFixture(path, "Shown Paper");
+        QSignalSpy messages(&store, &ResearchStore::message);
+        QVERIFY(store.showInFolder(QUrl::fromLocalFile(path)));
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.last().path, QFileInfo(path).absoluteFilePath());
+        QVERIFY(shown.last().select);
+        QCOMPARE(messages.size(), 0);
+        // The file gone (moved or deleted outside Owelk): its folder opens, and a message says so.
+        QVERIFY(QFile::remove(path));
+        QVERIFY(!store.showInFolder(QUrl::fromLocalFile(path)));
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(shown.last().path, QFileInfo(path).absolutePath());
+        QVERIFY(!shown.last().select);
+        QCOMPARE(messages.size(), 1);
+        // The folder gone too (a disk not connected): nothing opens.
+        QVERIFY(!store.showInFolder(QUrl::fromLocalFile(directory.filePath("gone/paper.pdf"))));
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(messages.size(), 2);
+        // A web page is not a file.
+        QVERIFY(!store.showInFolder(QUrl("https://example.org/paper.pdf")));
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(messages.size(), 2);
     }
     void addRemoveAndRestoreLibraryPapers()
     {

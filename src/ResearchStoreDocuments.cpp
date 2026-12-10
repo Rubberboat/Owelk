@@ -1,4 +1,5 @@
 #include "ResearchStore.h"
+#include "FileReveal.h"
 
 #include <QDir>
 #include "FileFingerprint.h"
@@ -269,6 +270,20 @@ QUrl ResearchStore::fileUrl(const QString &path) const
 bool ResearchStore::fileExists(const QUrl &file) const
 {
     return file.isLocalFile() && QFileInfo::exists(file.toLocalFile());
+}
+
+bool ResearchStore::showInFolder(const QUrl &file)
+{
+    const auto url = resolvedSource(file);
+    if (!url.isLocalFile()) return false;
+    const auto path = url.toLocalFile();
+    if (FileReveal::show(path)) return true;
+    const QFileInfo info(path);
+    emit message(QFileInfo(info.absolutePath()).isDir()
+            ? QString("%1 is no longer in its folder.").arg(info.fileName())
+            : QString("The folder of %1 cannot be reached: %2")
+                  .arg(info.fileName(), QDir::toNativeSeparators(info.absolutePath())));
+    return false;
 }
 
 QString ResearchStore::displayName(const QUrl &source) const

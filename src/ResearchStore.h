@@ -161,6 +161,10 @@ public:
     // A path (any platform form) as a file URL.
     Q_INVOKABLE QUrl fileUrl(const QString &path) const;
     Q_INVOKABLE bool fileExists(const QUrl &file) const;
+    // "Show in Finder" (Show in Folder elsewhere): the system's file manager with the paper's file selected,
+    // wherever the file is now (a relinked paper shows where it was found). When the file is gone its folder
+    // opens and a message says so. Whether the file itself was shown.
+    Q_INVOKABLE bool showInFolder(const QUrl &file);
     // How Owelk shows a paper: its name from the parts chosen in Settings › Data (author, year, title,
     // arXiv ID) when its title is known, a web page's title, otherwise the file name.
     Q_INVOKABLE QString displayName(const QUrl &source) const;
