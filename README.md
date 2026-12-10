@@ -39,6 +39,13 @@ C++20, Qt 6.11 (Quick, PDF, WebEngine), SQLite. macOS, Linux, Windows.
 - Nothing leaves your computer except web tabs, lookups you ask for, and AI requests you agree to.
 - Heavy work (indexing, OCR, backups) waits while you read.
 
+## License
+
+MIT ([LICENSE](LICENSE)). This is a fork of [x-or-b/Owelk](https://github.com/x-or-b/Owelk) by 장태규; the
+original copyright notice stays in LICENSE, with this fork's added below it. Owelk uses Qt under the LGPLv3.
+The code and fonts in `third_party/` and the Lucide icon font keep their own licenses
+([third_party/README.md](third_party/README.md), [resources/icons/LICENSE](resources/icons/LICENSE)).
+
 ## More
 
 [Status](docs/STATUS.md) · [Next](docs/NEXT.md) · [Sync](docs/SYNC.md) · [Annotations](docs/HIGHLIGHTS.md) · [Search](docs/SEARCH.md) · [Relinking PDFs](docs/RELINK.md) · [Design](docs/DESIGN.md) · [Performance](docs/PERFORMANCE.md)
